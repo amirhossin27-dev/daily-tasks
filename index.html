@@ -12,8 +12,8 @@
 <link rel="icon" type="image/x-icon" href="./favicon.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./checklist-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="./checklist-16.png">
-<link rel="stylesheet" href="./style.css?v=7">
-<script type="module" src="./app.js?v=7"></script>
+<link rel="stylesheet" href="./style.css?v=8">
+<script type="module" src="./app.js?v=8"></script>
 </head>
 <body>
 <main>
@@ -26,6 +26,9 @@
 </main>
 <dialog id="calendar" aria-labelledby="calendarTitle"><div class="sheet"><div class="sheethead"><h2 id="calendarTitle">Tag auswählen</h2><button class="close" aria-label="Kalender schließen">×</button></div><div class="monthnav"><button class="arrow" id="monthPrev" aria-label="Vorheriger Monat">‹</button><strong id="month"></strong><button class="arrow" id="monthNext" aria-label="Nächster Monat">›</button></div><div class="grid weekdays" aria-hidden="true"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div><div class="grid" id="days"></div><button id="today" class="secondary wide">Zu heute</button></div></dialog>
 <dialog id="editor" aria-labelledby="editorTitle"><form class="sheet" id="form"><div class="sheethead"><h2 id="editorTitle">Neue Aufgabe</h2><button type="button" class="close" aria-label="Abbrechen">×</button></div>
+<section id="favorites" aria-labelledby="favoritesTitle" hidden>
+<div class="favorites-head"><strong id="favoritesTitle">Aus Favoriten</strong><button type="button" id="manageFavorites">Bearbeiten</button></div>
+<div id="favoriteChoices"></div></section>
 <label class="titlefield">Titel<input id="title" required maxlength="160" placeholder="Was möchtest du erledigen?"></label>
 <div class="group"><label>Startdatum<input type="date" id="start" required></label><label>Uhrzeit<input type="time" id="time" required></label>
 <label>Dauer<select id="duration"><option value="0">Keine</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 h</option><option value="custom">Eigene Dauer</option></select></label>
@@ -35,10 +38,17 @@
 <div id="weekbox" hidden><div class="fieldlabel">An diesen Tagen</div><div id="weekdays"></div></div>
 <p id="seriesNote" class="hint" hidden></p></div>
 <div class="group"><label>Erinnerung<select id="reminder"><option value="-1">Aus</option><option value="0">Zur Startzeit</option><option value="5">5 min vorher</option><option value="10">10 min vorher</option><option value="15">15 min vorher</option><option value="30">30 min vorher</option><option value="60">1 h vorher</option></select></label><p class="hint" id="reminderHelp" hidden>Die Tagesliste erinnert dich, solange sie geöffnet ist. Für einen Hinweis bei geschlossener App übernimm die Aufgabe nach dem Speichern in deinen Kalender.</p></div>
-<p id="scope" class="hint" hidden>Änderungen gelten für die gesamte Serie.</p>
+<div class="group"><label>Diesen Termin priorisieren<input type="checkbox" role="switch" id="priority"></label>
+<label>Als Favorit merken<input type="checkbox" role="switch" id="favorite"></label></div>
+<p id="scope" class="hint" hidden>Titel, Zeit und Rhythmus gelten für die Serie. Die Priorität gilt für diesen Termin.</p>
 <button class="primary" type="submit">Aufgabe speichern</button>
 <button type="button" id="postpone" class="secondary wide" hidden></button>
 <button type="button" id="export" class="secondary wide" hidden>In Kalender übernehmen (.ics)</button>
+<button type="button" id="removeOccurrence" class="delete wide" hidden>Diesen Termin löschen</button>
 <button type="button" id="remove" class="delete wide" hidden>Aufgabe löschen</button></form></dialog>
+<dialog id="deletion" aria-labelledby="deleteHeading" aria-describedby="deleteDetails deleteScope"><div class="sheet">
+<h2 id="deleteHeading">Termin löschen?</h2><p id="deleteDetails"></p><p id="deleteScope" class="hint"></p>
+<div class="decision"><button type="button" id="cancelDelete" autofocus>Abbrechen</button><button type="button" id="confirmDelete">Termin löschen</button></div>
+</div></dialog>
 <dialog id="notice" aria-labelledby="noticeTitle" aria-describedby="noticeText"><div class="sheet"><h2 id="noticeTitle">Erinnerung</h2><div id="noticeText" aria-live="polite"></div><button class="primary close">Schließen</button></div></dialog>
 <div id="status" role="status" hidden></div></body></html>

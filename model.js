@@ -15,6 +15,7 @@ export function occurs(t,k) {
 }
 // A series occurrence keeps its original date as its identity, including its checkmark.
 export function occurrencesOn(task, day) {
+  if (task.templateOnly) return [];
   const starts = [];
   if (occurs(task, day) && !task.moves?.[day]) starts.push(day);
   if (task.rule) {
@@ -22,18 +23,40 @@ export function occurrencesOn(task, day) {
       if (target === day && occurs(task, origin)) starts.push(origin);
     }
   }
-  return starts.sort();
+  return starts.filter(origin => !task.excluded?.includes(origin)).sort();
 }
 
 export function moveOccurrence(task, origin, from, to) {
   if (!task || !occurrencesOn(task, from).includes(origin)) return undefined;
   if (!task.rule) {
-    return {...task, start: to, done: task.done.includes(origin) ? [to] : []};
+    return redateOneOff(task, to);
   }
   const moves = {...task.moves};
   if (to === origin) delete moves[origin];
   else moves[origin] = to;
   return {...task, moves};
+}
+
+function redateOneOff(task, to) {
+  const result = {...task, start:to, done:task.done.includes(task.start) ? [to] : []};
+  if (task.priorities) result.priorities = task.priorities.includes(task.start) ? [to] : [];
+  return result;
+}
+
+export function deleteTask(task) {
+  if (!task || task.templateOnly) return undefined;
+  if (!task.favorite) return null;
+  const {id, title, time, duration} = task;
+  return {id, title, time, duration, favorite:true, templateOnly:true, done:[], reminder:-1};
+}
+
+export function deleteOccurrence(task, origin, day) {
+  if (!task || !occurrencesOn(task, day).includes(origin)) return undefined;
+  if (!task.rule) return deleteTask(task);
+  const moves = {...task.moves};
+  delete moves[origin];
+  return {...task, moves, excluded:[...(task.excluded || []), origin],
+    done:task.done.filter(k => k !== origin), priorities:(task.priorities || []).filter(k => k !== origin)};
 }
 
 export function firstOccurrence(task) {
@@ -48,21 +71,40 @@ export function firstOccurrence(task) {
 // Read and merge against the stored row inside the same IndexedDB transaction.
 export function mergeTask(original, draft, current) {
   if (!original) return {...draft, done: []};
-  if (!current) return undefined;
+  if (!current || current.templateOnly) return undefined;
   const result = {...current};
   // Start date and recurrence describe a single schedule.
-  for (const fields of [['start', 'rule'], ['title'], ['time'], ['duration'], ['reminder']]) {
+  for (const fields of [['start', 'rule'], ['title'], ['time'], ['duration'], ['reminder'], ['favorite']]) {
     const values = task => JSON.stringify(fields.map(field => task[field]));
     const before = values(original), requested = values(draft), stored = values(current);
     if (requested === before) continue;
     if (stored !== before && stored !== requested) return undefined;
     for (const field of fields) result[field] = draft[field];
   }
-  if (!result.rule) delete result.moves;
+  if (!result.rule) {
+    delete result.moves;
+    delete result.excluded;
+  }
   if (!current.rule && !result.rule && current.start !== result.start) {
-    result.done = current.done.includes(current.start) ? [result.start] : [];
+    return redateOneOff({...result, start:current.start}, result.start);
   }
   return result;
+}
+export function saveEditorTask(original, draft, current, origin, day, priority) {
+  if (original && (!current || !occurrencesOn(current, day).includes(origin))) return undefined;
+  const saved = mergeTask(original, draft, current);
+  if (!saved) return undefined;
+  const previous = Boolean(original?.priorities?.includes(origin));
+  const target = origin && occurs(saved, origin) && !saved.excluded?.includes(origin)
+    ? origin : firstOccurrence(saved);
+  if (previous !== priority || (priority && target !== origin)) {
+    const dates = new Set(saved.priorities);
+    if (origin && target !== origin) dates.delete(origin);
+    if (priority) dates.add(target);
+    else dates.delete(target);
+    saved.priorities = [...dates];
+  }
+  return saved;
 }
 export function durationLabel(n) {
   return [Math.floor(n/60) ? Math.floor(n/60)+' h' : '', n%60 ? n%60+' min' : ''].filter(Boolean).join(' ');
@@ -88,6 +130,7 @@ export function calendarFile(t) {
     if (origin) lines.push('RECURRENCE-ID:'+at(origin));
     if (t.duration) lines.push('DURATION:PT'+t.duration+'M');
     if (t.rule && !origin) {
+      for (const k of t.excluded || []) if (occurs(t,k)) lines.push('EXDATE:'+at(k));
       const r=t.rule, freq={day:'DAILY',week:'WEEKLY',month:'MONTHLY'}[r.unit];
       lines.push('RRULE:FREQ='+freq+';INTERVAL='+r.every+(r.unit==='week'?';WKST=MO;BYDAY='+r.days.map(d=>['MO','TU','WE','TH','FR','SA','SU'][d]).join(','):''));
     }

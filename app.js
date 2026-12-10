@@ -1,5 +1,5 @@
-import {setupSwipe} from './swipe.js?v=7';
-import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,firstOccurrence,mergeTask,durationLabel,calendarFile} from './model.js?v=7';
+import {setupSwipe} from './swipe.js?v=8';
+import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,firstOccurrence,saveEditorTask,deleteTask,deleteOccurrence,durationLabel,calendarFile} from './model.js?v=8';
 import {all,update} from './store.js?v=5';
 
 const $=id=>document.getElementById(id);
@@ -46,7 +46,7 @@ async function postpone(task, origin, from, inEditor = false) {
   });
 }
 function error(){alert('Die Aufgaben konnten nicht lokal geladen oder gespeichert werden. Prüfe den verfügbaren Gerätespeicher.');}
-async function refresh(){const version=++rev; const rows=await all(); if(rev===version){tasks=rows; render();}}
+async function refresh(){const version=++rev; const rows=await all(); if(rev===version){tasks=rows; render(); if ($('editor').open && !editing) renderFavorites();}}
 async function write(id,fn){
   const result = await update(id,fn);
   if (result !== undefined) channel?.postMessage('changed');
@@ -90,7 +90,9 @@ function render(){
       const bell=el('span','bell'); bell.setAttribute('aria-label','Erinnerung aktiv');
       bell.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 17h14c-2-2-2-4-2-7a5 5 0 0 0-10 0c0 3 0 5-2 7ZM10 20c1 1 3 1 4 0"/></svg>';text.append(bell);
     }
-    const clock=el('time','',t.time); clock.dateTime=t.time;
+    const prioritized = t.priorities?.includes(origin);
+    const clock=el('time',prioritized ? 'prioritized' : '',t.time); clock.dateTime=t.time;
+    if (prioritized) clock.setAttribute('aria-label', t.time+' Uhr, priorisiert');
     li.dataset.taskId = t.id;
     li.dataset.origin = origin;
     if (previousRow?.dataset.taskId === t.id && previousRow.dataset.origin === origin) {
@@ -98,7 +100,7 @@ function render(){
     }
     btn.append(text,clock);
     btn.onclick = () => openEditor(t, origin, day);
-    const move = el('button','move', day === today ? 'Morgen' : 'Folgetag');
+    const move = el('button','move swipe-action', day === today ? 'Morgen' : 'Folgetag');
     const calendarIcon = el('span','move-icon');
     calendarIcon.setAttribute('aria-hidden','true');
     calendarIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6m-2.5-2.5L15 15l-2.5 2.5"/></svg>';
@@ -108,7 +110,15 @@ function render(){
     move.onclick = () => postpone(t, origin, day).catch(error);
     const content = el('div','row-content');
     content.append(toggle, btn);
-    li.append(move, content);
+    const erase = el('button','erase swipe-action','Löschen');
+    const trash = el('span','move-icon');
+    trash.setAttribute('aria-hidden','true');
+    trash.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 10v7m4-7v7"/></svg>';
+    erase.prepend(trash);
+    erase.inert = true;
+    erase.setAttribute('aria-label',t.title+' am '+targetLabel(day)+' löschen');
+    erase.onclick = () => askDelete(t, origin, day);
+    li.append(move, erase, content);
     return li;
   }));
   if (previousRow) (nextFocus || list.querySelector('.check') || $('add')).focus({preventScroll:true});
@@ -159,9 +169,44 @@ dayNames.forEach((name, day) => {
 for(const id of ['duration','repeat','unit','reminder']) $(id).onchange=options;
 $('start').onchange=()=>{if($('start').value&&!explicitDays){chosenDays=new Set([weekday($('start').value)]);options();}};
 function formFields() {
-  const fields = [...$('form').querySelectorAll('input,select')].map(field => field.value);
+  const fields = [...$('form').querySelectorAll('input,select')].map(field => field.type === 'checkbox' ? field.checked : field.value);
   return JSON.stringify([fields, [...chosenDays].sort()]);
 }
+let managingFavorites = false;
+function setDuration(minutes) {
+  $('duration').value = [0,5,10,15,30,60].includes(minutes) ? String(minutes) : 'custom';
+  $('hours').value = Math.floor(minutes/60);
+  $('minutes').value = minutes%60;
+}
+function renderFavorites() {
+  const favorites = tasks.filter(task => task.favorite).sort((a,b) => a.title.localeCompare(b.title,'de'));
+  $('favorites').hidden = Boolean(editing) || !favorites.length;
+  $('manageFavorites').textContent = managingFavorites ? 'Fertig' : 'Bearbeiten';
+  $('favoriteChoices').replaceChildren(...favorites.map(task => {
+    const button = el('button','',task.title+(managingFavorites ? ' ×' : ''));
+    button.type = 'button';
+    button.setAttribute('aria-label',task.title+(managingFavorites ? ' aus Favoriten entfernen' : ', '+task.time+' übernehmen'));
+    button.onclick = async () => {
+      if (managingFavorites) {
+        try {
+          await write(task.id, current => {
+            if (!current?.favorite) return undefined;
+            return current.templateOnly ? null : {...current, favorite:false};
+          });
+        } catch { error(); }
+        return;
+      }
+      $('title').value = task.title;
+      $('title').setCustomValidity('');
+      $('minutes').setCustomValidity('');
+      $('time').value = task.time;
+      setDuration(task.duration);
+      options();
+    };
+    return button;
+  }));
+}
+$('manageFavorites').onclick = () => { managingFavorites = !managingFavorites; renderFavorites(); };
 function openEditor(t, origin, day = selected){
   closeSwipe();
   editorOrigin = origin;
@@ -170,14 +215,18 @@ function openEditor(t, origin, day = selected){
   $('editorTitle').textContent=t?'Aufgabe bearbeiten':'Neue Aufgabe';
   $('title').value=t?.title||'';$('start').value=t?.start||selected;
   const n=new Date();$('time').value=t?.time||[n.getHours(),n.getMinutes()].map(x=>String(x).padStart(2,'0')).join(':');
-  const dur=t?.duration||0;$('duration').value=[0,5,10,15,30,60].includes(dur)?String(dur):'custom';
-  $('hours').value=Math.floor(dur/60);$('minutes').value=dur%60;
+  setDuration(t?.duration || 0);
+  $('priority').checked = Boolean(t?.priorities?.includes(origin));
+  $('favorite').checked = Boolean(t?.favorite);
+  managingFavorites = false;
+  renderFavorites();
   const r=t?.rule;$('repeat').value=r?(r.every===1?r.unit:'custom'):'once';
   $('unit').value=r?.unit||'day';$('interval').value=r?.every||1;
   explicitDays=r?.unit==='week';
   chosenDays=new Set(r?.days?.length?r.days:[weekday($('start').value)]);
   $('reminder').value=String(t?.reminder??-1);
-  $('remove').hidden=$('export').hidden=!editing;$('scope').hidden=!r;
+  $('remove').hidden=!r; $('remove').textContent='Gesamte Serie löschen';
+  $('removeOccurrence').hidden=$('export').hidden=!editing;$('scope').hidden=!r;
   $('postpone').hidden = !t;
   $('postpone').textContent = 'Diesen Termin auf '+targetLabel(shift(day,1))+' verschieben';
   options(); originalFields = formFields(); $('editor').showModal();$('editor').scrollTop=0;
@@ -188,7 +237,7 @@ function readForm(){
   if(!title){$('title').setCustomValidity('Gib einen Titel ein.');$('title').reportValidity();return;}
   const duration=$('duration').value==='custom'?Number($('hours').value)*60+Number($('minutes').value):Number($('duration').value);
   if($('duration').value==='custom'&&!duration){$('minutes').setCustomValidity('Gib mindestens eine Minute an.');$('minutes').reportValidity();return;}
-  return {id:editing?.id||crypto.randomUUID(),title,start,time:$('time').value,duration,reminder:Number($('reminder').value),rule:unit==='once'?null:{unit,every:custom?Number($('interval').value):1,days:unit==='week'?[...chosenDays].sort():[]}};
+  return {id:editing?.id||crypto.randomUUID(),title,start,time:$('time').value,duration,favorite:$('favorite').checked || (editing?.favorite === undefined ? undefined : false),reminder:Number($('reminder').value),rule:unit==='once'?null:{unit,every:custom?Number($('interval').value):1,days:unit==='week'?[...chosenDays].sort():[]}};
 }
 $('form').addEventListener('input',()=>{for(const id of ['title','minutes'])$(id).setCustomValidity('');});
 $('editor').addEventListener('close',()=>{for(const id of ['title','minutes'])$(id).setCustomValidity('');});
@@ -196,7 +245,8 @@ $('form').onsubmit=async e=>{
   e.preventDefault();const task=readForm();if(!task)return;
   const original=editing, btn=e.submitter; if(btn)btn.disabled=true;
   try{
-    const saved=await write(task.id,current=>mergeTask(original,task,current));
+    const origin = editorOrigin, day = editorDay, priority = $('priority').checked;
+    const saved=await write(task.id,current=>saveEditorTask(original,task,current,origin,day,priority));
     if(!saved){
       alert('Diese Aufgabe wurde zwischenzeitlich geändert oder gelöscht. Öffne sie erneut, um den aktuellen Stand zu sehen.');
       return;
@@ -216,9 +266,37 @@ $('postpone').onclick = async () => {
   try { await postpone(editing, editorOrigin, editorDay, true); } catch { error(); }
   finally { button.disabled = false; }
 };
-$('remove').onclick=async()=>{
-  const t=tasks.find(t=>t.id===editing?.id);if(!t||!confirm(t.rule?'Die gesamte Aufgabenserie löschen?':'Diese Aufgabe löschen?'))return;
-  try{await write(t.id,()=>null);$('editor').close();toast('Aufgabe gelöscht');}catch{error();}
+let pendingDelete;
+function askDelete(task, origin, day, entireSeries = false) {
+  pendingDelete = {task, origin, day, entireSeries};
+  closeSwipe();
+  $('deleteHeading').textContent = entireSeries ? 'Gesamte Serie löschen?' : 'Termin löschen?';
+  $('deleteDetails').textContent = task.title+' · '+targetLabel(day)+' · '+task.time;
+  $('deleteScope').textContent = entireSeries ? 'Alle Termine dieser Serie werden gelöscht.'
+    : task.rule ? 'Die übrigen Termine der Serie bleiben erhalten.' : '';
+  $('confirmDelete').textContent = entireSeries ? 'Serie löschen' : 'Termin löschen';
+  $('deletion').showModal();
+}
+$('removeOccurrence').onclick = () => askDelete(editing, editorOrigin, editorDay);
+$('remove').onclick = () => askDelete(editing, editorOrigin, editorDay, true);
+$('cancelDelete').onclick = () => $('deletion').close();
+$('deletion').addEventListener('close', () => { pendingDelete = null; });
+$('confirmDelete').onclick = async () => {
+  if (!pendingDelete) return;
+  const {task, origin, day, entireSeries} = pendingDelete;
+  const button = $('confirmDelete');
+  button.disabled = true;
+  try {
+    const result = await write(task.id, current => {
+      if (!current || current.title !== task.title || current.time !== task.time ||
+          Boolean(current.rule) !== Boolean(task.rule) || !occurrencesOn(current, day).includes(origin)) return undefined;
+      return entireSeries ? deleteTask(current) : deleteOccurrence(current, origin, day);
+    });
+    $('deletion').close();
+    if (result === undefined) { alert('Dieser Termin wurde inzwischen geändert. Öffne ihn erneut.'); return; }
+    if ($('editor').open) $('editor').close();
+    toast(entireSeries ? 'Serie gelöscht' : 'Termin gelöscht');
+  } catch { error(); } finally { button.disabled = false; }
 };
 $('export').onclick=()=>{
   if(!$('form').reportValidity())return;

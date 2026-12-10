@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calendarFile, firstOccurrence, mergeTask, occurs, occurrencesOn, moveOccurrence, shift} from '../model.js';
+import {calendarFile, firstOccurrence, mergeTask, occurs, occurrencesOn, moveOccurrence, shift, saveEditorTask, deleteOccurrence, deleteTask} from '../model.js';
 
 const task = {
   id: 'existing', title: 'Lesen', start: '2026-12-10', time: '18:30',
@@ -68,4 +68,32 @@ test('one-off moves and undo preserve completion and other edits across year bou
   assert.equal(undone.time, '20:00');
   assert.deepEqual(undone.done, [day]);
   assert.deepEqual(occurrencesOn(undone, day), [day]);
+});
+
+test('priority and deletion identify the original occurrence after a collision', () => {
+  const series = {...task, rule:{unit:'day',every:1}, favorite:true};
+  const day = task.start, next = shift(day,1);
+  const saved = saveEditorTask(series, series, series, day, day, true);
+  const moved = moveOccurrence(saved,day,day,next);
+  assert.deepEqual(moved.priorities,[day]);
+  const deleted = deleteOccurrence(moved,day,next);
+  assert.deepEqual(occurrencesOn(deleted,next),[next]);
+  assert.deepEqual(occurrencesOn(deleted,day),[]);
+  assert.deepEqual(deleted.priorities,[]);
+  assert.match(calendarFile(deleted),/EXDATE:20261210T183000/);
+  assert.doesNotMatch(calendarFile(deleted),/RECURRENCE-ID/);
+  assert.equal(saveEditorTask(moved,moved,deleted,day,next,true),undefined);
+});
+
+test('one-off priority moves and deleting the favorite retains only its reusable fields', () => {
+  const next = shift(task.start,1);
+  const saved = saveEditorTask(null,{...task,favorite:true},undefined,undefined,task.start,true);
+  const moved = moveOccurrence(saved,task.start,task.start,next);
+  assert.deepEqual(moved.priorities,[next]);
+  const template = deleteOccurrence(moved,next,next);
+  assert.equal(template.templateOnly,true);
+  assert.equal(template.time, task.time);
+  assert.deepEqual(occurrencesOn(template,next),[]);
+  assert.equal(mergeTask(moved,moved,template),undefined);
+  assert.equal(deleteTask(task),null);
 });
