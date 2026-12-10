@@ -1,4 +1,4 @@
-import {setupSwipe} from './swipe.js?v=8';
+import {setupSwipe} from './swipe.js?v=9';
 import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,firstOccurrence,saveEditorTask,deleteTask,deleteOccurrence,durationLabel,calendarFile} from './model.js?v=8';
 import {all,update} from './store.js?v=5';
 
@@ -58,8 +58,12 @@ window.addEventListener('focus',()=>refresh().catch(error));
 function selectDay(k){selected=k; render();}
 function render(){
   const today=nowKey();
-  $('heading').textContent=selected===today?'Heute':selected===shift(today,1)?'Morgen':selected===shift(today,-1)?'Gestern':format(selected,{weekday:'long'});
-  $('dateButton').textContent=format(selected,{weekday:'short',day:'numeric',month:'long',...(selected.slice(0,4)!==today.slice(0,4)?{year:'numeric'}:{})});
+  const relative = selected === today ? 'Heute' : selected === shift(today,1) ? 'Morgen' : selected === shift(today,-1) ? 'Gestern' : '';
+  const weekdayName = format(selected,{weekday:'long'});
+  const calendarDate = format(selected,{day:'numeric', month:'long', ...(selected.slice(0,4) !== today.slice(0,4) ? {year:'numeric'} : {})});
+  $('heading').textContent = weekdayName;
+  $('dateButton').textContent = [relative,calendarDate].filter(Boolean).join(' · ');
+  $('dateButton').setAttribute('aria-label',weekdayName+', '+calendarDate+' – Kalender öffnen');
   const day = selected;
   const visible = tasks.flatMap(task => occurrencesOn(task, day).map(origin => ({task, origin})))
     .sort((a,b) => a.task.time.localeCompare(b.task.time) || a.task.title.localeCompare(b.task.title,'de'));
@@ -100,7 +104,8 @@ function render(){
     }
     btn.append(text,clock);
     btn.onclick = () => openEditor(t, origin, day);
-    const move = el('button','move swipe-action', day === today ? 'Morgen' : 'Folgetag');
+    const move = el('button','move swipe-action');
+    move.append(el('span','short-label',day === today ? 'Morgen' : 'Folgetag'),el('span','release-label','Loslassen zum Verschieben'));
     const calendarIcon = el('span','move-icon');
     calendarIcon.setAttribute('aria-hidden','true');
     calendarIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6m-2.5-2.5L15 15l-2.5 2.5"/></svg>';
@@ -110,7 +115,8 @@ function render(){
     move.onclick = () => postpone(t, origin, day).catch(error);
     const content = el('div','row-content');
     content.append(toggle, btn);
-    const erase = el('button','erase swipe-action','Löschen');
+    const erase = el('button','erase swipe-action');
+    erase.append(el('span','short-label','Löschen'),el('span','release-label','Löschen bestätigen'));
     const trash = el('span','move-icon');
     trash.setAttribute('aria-hidden','true');
     trash.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 10v7m4-7v7"/></svg>';
@@ -182,30 +188,36 @@ function renderFavorites() {
   const favorites = tasks.filter(task => task.favorite).sort((a,b) => a.title.localeCompare(b.title,'de'));
   $('favorites').hidden = Boolean(editing) || !favorites.length;
   $('manageFavorites').textContent = managingFavorites ? 'Fertig' : 'Bearbeiten';
-  $('favoriteChoices').replaceChildren(...favorites.map(task => {
-    const button = el('button','',task.title+(managingFavorites ? ' ×' : ''));
-    button.type = 'button';
-    button.setAttribute('aria-label',task.title+(managingFavorites ? ' aus Favoriten entfernen' : ', '+task.time+' übernehmen'));
-    button.onclick = async () => {
-      if (managingFavorites) {
-        try {
-          await write(task.id, current => {
-            if (!current?.favorite) return undefined;
-            return current.templateOnly ? null : {...current, favorite:false};
-          });
-        } catch { error(); }
-        return;
-      }
-      $('title').value = task.title;
-      $('title').setCustomValidity('');
-      $('minutes').setCustomValidity('');
-      $('time').value = task.time;
-      setDuration(task.duration);
-      options();
-    };
-    return button;
-  }));
+  const picker = $('favoriteChoices');
+  const label = managingFavorites ? 'Favorit entfernen' : 'Favorit auswählen';
+  picker.setAttribute('aria-label',label);
+  const placeholder = new Option(label,'');
+  placeholder.disabled = true;
+  picker.replaceChildren(placeholder,...favorites.map(task => new Option(task.title+' · '+task.time,task.id)));
+  picker.value = '';
 }
+$('favoriteChoices').onchange = async event => {
+  const picker = event.currentTarget;
+  const task = tasks.find(item => item.id === picker.value && item.favorite);
+  picker.value = '';
+  if (!task) return;
+  if (managingFavorites) {
+    if (!confirm('„'+task.title+'“ aus den Favoriten entfernen?')) return;
+    try {
+      await write(task.id, current => {
+        if (!current?.favorite) return undefined;
+        return current.templateOnly ? null : {...current, favorite:false};
+      });
+    } catch { error(); }
+    return;
+  }
+  $('title').value = task.title;
+  $('title').setCustomValidity('');
+  $('minutes').setCustomValidity('');
+  $('time').value = task.time;
+  setDuration(task.duration);
+  options();
+};
 $('manageFavorites').onclick = () => { managingFavorites = !managingFavorites; renderFavorites(); };
 function openEditor(t, origin, day = selected){
   closeSwipe();

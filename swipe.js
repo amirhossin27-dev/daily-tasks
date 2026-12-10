@@ -1,10 +1,11 @@
-// The row follows the finger. Only a separate tap on the exposed action moves the task.
+// A short drag reveals a button. Releasing beyond half a row activates it.
 export function setupSwipe(list) {
   let opened, drag, suppressClick = false;
   function show(row, side) {
     row.classList.toggle('revealed', side !== 0);
     row.classList.toggle('reveal-delete', side === 1);
-    row.classList.remove('dragging');
+    row.classList.remove('dragging','armed');
+    delete row.dataset.swipe;
     row.style.removeProperty('--offset');
     row.querySelector('.move').inert = side !== -1;
     row.querySelector('.erase').inert = side !== 1;
@@ -27,10 +28,11 @@ export function setupSwipe(list) {
       ? {button, x:touch.clientX, y:touch.clientY} : null;
   }, {passive:true});
   list.addEventListener('touchmove', event => {
+    if (drag?.sliding && event.cancelable) event.preventDefault();
     if (!actionTap) return;
     const touch = event.touches[0];
     if (Math.hypot(touch.clientX - actionTap.x, touch.clientY - actionTap.y) > 8) actionTap = null;
-  }, {passive:true});
+  }, {passive:false});
   list.addEventListener('touchcancel', () => { actionTap = null; });
   list.addEventListener('touchend', event => {
     if (!actionTap) return;
@@ -43,7 +45,9 @@ export function setupSwipe(list) {
   list.addEventListener('pointerdown', event => {
     const row = event.target.closest('li');
     if (!row || !event.isPrimary || event.button !== 0 || event.target.closest('.swipe-action')) return;
-    drag = {row, id:event.pointerId, x:event.clientX, y:event.clientY, side:opened === row ? (row.classList.contains('reveal-delete') ? 1 : -1) : 0, sliding:false};
+    const side = opened === row ? (row.classList.contains('reveal-delete') ? 1 : -1) : 0;
+    drag = {row, id:event.pointerId, x:event.clientX, y:event.clientY, side, sliding:false,
+      width:row.clientWidth, startOffset:side * row.querySelector('.move').offsetWidth};
   });
   list.addEventListener('pointermove', event => {
     if (!drag || drag.id !== event.pointerId) return;
@@ -55,23 +59,30 @@ export function setupSwipe(list) {
       drag.row.setPointerCapture(event.pointerId);
       drag.row.classList.add('dragging');
     }
-    const width = drag.row.querySelector('.move').offsetWidth;
-    const offset = Math.max(-width, Math.min(width, dx + drag.side * width));
+    const offset = Math.max(-drag.width, Math.min(drag.width, dx + drag.startOffset));
+    drag.row.dataset.swipe = offset < 0 ? 'move' : 'erase';
+    drag.row.classList.toggle('armed', Math.abs(offset) >= drag.width / 2);
     drag.row.style.setProperty('--offset', offset+'px');
   });
   function finish(event) {
     if (!drag || drag.id !== event.pointerId) return;
-    if (drag.sliding) {
-      const dx = event.clientX - drag.x;
-      let side = drag.side;
-      if (event.type !== 'pointercancel' && Math.abs(dx) >= 30) {
-        const direction = Math.sign(dx);
-        side = drag.side && direction !== drag.side ? 0 : direction;
-      }
-      show(drag.row, side);
-      suppressClick = true;
-    }
+    const gesture = drag;
     drag = null;
+    if (!gesture.sliding) return;
+    const {row, side, startOffset, width} = gesture;
+    const dx = event.clientX - gesture.x;
+    const offset = dx + startOffset;
+    if (event.type === 'pointercancel') {
+      show(row, side);
+    } else if (Math.abs(offset) >= width / 2) {
+      const direction = Math.sign(offset);
+      show(row, direction);
+      row.querySelector(direction < 0 ? '.move' : '.erase').click();
+      close();
+    } else {
+      show(row, Math.abs(offset) >= 30 ? Math.sign(offset) : 0);
+    }
+    suppressClick = true;
   }
   window.addEventListener('pointerup', finish);
   window.addEventListener('pointercancel', finish);
