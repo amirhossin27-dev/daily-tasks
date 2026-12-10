@@ -1,16 +1,21 @@
-import {key,date,shift,weekday,dayNames,occurs,durationLabel,calendarFile} from './model.js';
-import {all,update} from './store.js';
+import {key,date,shift,weekday,dayNames,occurs,firstOccurrence,mergeTask,durationLabel,calendarFile} from './model.js?v=5';
+import {all,update} from './store.js?v=5';
 
 const $=id=>document.getElementById(id);
 const el=(tag,cls,content)=>{const n=document.createElement(tag); if(cls)n.className=cls; if(content!==undefined)n.textContent=content; return n;};
 const format=(k,options)=>date(k).toLocaleDateString('de-DE',options);
 const nowKey=()=>key(new Date());
-let selected=nowKey(), observedToday=selected, monthStart, tasks=[], editing=null, chosenDays=new Set(), rev=0, toastTimer;
+let selected=nowKey(), observedToday=selected, monthStart, tasks=[], editing=null, chosenDays=new Set(), explicitDays=false, rev=0, toastTimer;
 const channel='BroadcastChannel' in window ? new BroadcastChannel('daily-tasks:updates') : null;
 function toast(message){clearTimeout(toastTimer); $('status').textContent=message; $('status').hidden=false; toastTimer=setTimeout(()=>$('status').hidden=true,4200);}
 function error(){alert('Die Aufgaben konnten nicht lokal geladen oder gespeichert werden. Prüfe den verfügbaren Gerätespeicher.');}
 async function refresh(){const version=++rev; const rows=await all(); if(rev===version){tasks=rows; render();}}
-async function write(id,fn){await update(id,fn); channel?.postMessage('changed'); await refresh();}
+async function write(id,fn){
+  const result = await update(id,fn);
+  if (result !== undefined) channel?.postMessage('changed');
+  await refresh();
+  return result;
+}
 channel?.addEventListener('message',()=>refresh().catch(error));
 window.addEventListener('focus',()=>refresh().catch(error));
 function selectDay(k){selected=k; render();}
@@ -27,7 +32,13 @@ function render(){
     const checked=t.done.includes(selected), li=el('li',checked?'done':'');
     const toggle=el('button','check'); toggle.setAttribute('aria-pressed',String(checked)); toggle.setAttribute('aria-label',t.title+' als '+(checked?'offen':'erledigt')+' markieren');
     toggle.append(el('span','circle',checked?'✓':''));
-    toggle.onclick=()=>{const k=selected;write(t.id,row=>row?{...row,done:row.done.includes(k)?row.done.filter(d=>d!==k):[...row.done,k]}:undefined).catch(error);};
+    toggle.onclick=()=>{
+      const k=selected;
+      write(t.id,row=>{
+        if (!row || !occurs(row,k) || row.done.includes(k) !== checked) return undefined;
+        return {...row,done:checked ? row.done.filter(d=>d!==k) : [...row.done,k]};
+      }).catch(error);
+    };
     const btn=el('button','task'), text=el('span','tasktext');
     text.append(el('span','task-title',t.title));
     if(t.duration) text.append(el('span','duration',durationLabel(t.duration)));
@@ -65,13 +76,13 @@ function options(){
   $('reminderHelp').hidden=$('reminder').value==='-1';
   $('weekdays').replaceChildren(...dayNames.map((name,i)=>{
     const b=el('button','',name);b.type='button';b.setAttribute('aria-pressed',String(chosenDays.has(i)));
-    b.onclick=()=>{if(chosenDays.has(i)){if(chosenDays.size===1)return;chosenDays.delete(i);}else chosenDays.add(i);options();};return b;
+    b.onclick=()=>{if(chosenDays.has(i)){if(chosenDays.size===1)return;chosenDays.delete(i);}else chosenDays.add(i);explicitDays=true;options();};return b;
   }));
 }
 for(const id of ['duration','repeat','unit','reminder']) $(id).onchange=options;
-$('start').onchange=()=>{if($('start').value){chosenDays=new Set([weekday($('start').value)]);options();}};
+$('start').onchange=()=>{if($('start').value&&!explicitDays){chosenDays=new Set([weekday($('start').value)]);options();}};
 function openEditor(t){
-  editing=t?.id||null;$('form').reset();
+  editing=t||null;$('form').reset();
   $('editorTitle').textContent=t?'Aufgabe bearbeiten':'Neue Aufgabe';
   $('title').value=t?.title||'';$('start').value=t?.start||selected;
   const n=new Date();$('time').value=t?.time||[n.getHours(),n.getMinutes()].map(x=>String(x).padStart(2,'0')).join(':');
@@ -79,6 +90,7 @@ function openEditor(t){
   $('hours').value=Math.floor(dur/60);$('minutes').value=dur%60;
   const r=t?.rule;$('repeat').value=r?(r.every===1?r.unit:'custom'):'once';
   $('unit').value=r?.unit||'day';$('interval').value=r?.every||1;
+  explicitDays=r?.unit==='week';
   chosenDays=new Set(r?.days?.length?r.days:[weekday($('start').value)]);
   $('reminder').value=String(t?.reminder??-1);
   $('remove').hidden=$('export').hidden=!editing;$('scope').hidden=!r;
@@ -90,30 +102,26 @@ function readForm(){
   if(!title){$('title').setCustomValidity('Gib einen Titel ein.');$('title').reportValidity();return;}
   const duration=$('duration').value==='custom'?Number($('hours').value)*60+Number($('minutes').value):Number($('duration').value);
   if($('duration').value==='custom'&&!duration){$('minutes').setCustomValidity('Gib mindestens eine Minute an.');$('minutes').reportValidity();return;}
-  return {id:editing||crypto.randomUUID(),title,start,time:$('time').value,duration,reminder:Number($('reminder').value),rule:unit==='once'?null:{unit,every:custom?Number($('interval').value):1,days:unit==='week'?[...chosenDays].sort():[]}};
+  return {id:editing?.id||crypto.randomUUID(),title,start,time:$('time').value,duration,reminder:Number($('reminder').value),rule:unit==='once'?null:{unit,every:custom?Number($('interval').value):1,days:unit==='week'?[...chosenDays].sort():[]}};
 }
 $('form').addEventListener('input',()=>{for(const id of ['title','minutes'])$(id).setCustomValidity('');});
 $('editor').addEventListener('close',()=>{for(const id of ['title','minutes'])$(id).setCustomValidity('');});
 $('form').onsubmit=async e=>{
   e.preventDefault();const task=readForm();if(!task)return;
-  const isEdit=Boolean(editing), btn=e.submitter; if(btn)btn.disabled=true;
+  const original=editing, btn=e.submitter; if(btn)btn.disabled=true;
   try{
-    await write(task.id,old=>isEdit&&!old?undefined:{...task,done:old?.done||[]});
-    $('editor').close();
-    if(!tasks.some(t=>t.id===task.id)){toast('Diese Aufgabe wurde bereits gelöscht.');return;}
-    if(!occurs(task,selected)){
-      let k=task.start;
-      if(task.rule?.unit==='week'&&!occurs(task,k)){
-        const w=weekday(k),later=task.rule.days.find(d=>d>w);
-        k=shift(k,later!==undefined?later-w:7*task.rule.every-w+task.rule.days[0]);
-      }
-      selectDay(k);
+    const saved=await write(task.id,current=>mergeTask(original,task,current));
+    if(!saved){
+      alert('Diese Aufgabe wurde zwischenzeitlich geändert oder gelöscht. Öffne sie erneut, um den aktuellen Stand zu sehen.');
+      return;
     }
+    $('editor').close();
+    if(!occurs(saved,selected)) selectDay(firstOccurrence(saved));
     toast('Aufgabe gespeichert');
   }catch{error();}finally{if(btn)btn.disabled=false;}
 };
 $('remove').onclick=async()=>{
-  const t=tasks.find(t=>t.id===editing);if(!t||!confirm(t.rule?'Die gesamte Aufgabenserie löschen?':'Diese Aufgabe löschen?'))return;
+  const t=tasks.find(t=>t.id===editing?.id);if(!t||!confirm(t.rule?'Die gesamte Aufgabenserie löschen?':'Diese Aufgabe löschen?'))return;
   try{await write(t.id,()=>null);$('editor').close();toast('Aufgabe gelöscht');}catch{error();}
 };
 $('export').onclick=()=>{

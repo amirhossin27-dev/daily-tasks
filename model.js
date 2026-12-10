@@ -13,6 +13,33 @@ export function occurs(t,k) {
   const a=date(t.start), b=date(k);
   return a.getDate()===b.getDate() && ((b.getFullYear()-a.getFullYear())*12+b.getMonth()-a.getMonth())%r.every===0;
 }
+export function firstOccurrence(task) {
+  const {start, rule} = task;
+  if (rule?.unit !== 'week' || occurs(task, start)) return start;
+  const startDay = weekday(start);
+  const later = rule.days.filter(day => day > startDay);
+  const distance = later.length ? Math.min(...later) - startDay : 7 * rule.every + Math.min(...rule.days) - startDay;
+  return shift(start, distance);
+}
+
+// Read and merge against the stored row inside the same IndexedDB transaction.
+export function mergeTask(original, draft, current) {
+  if (!original) return {...draft, done: []};
+  if (!current) return undefined;
+  const result = {...current};
+  // Start date and recurrence describe a single schedule.
+  for (const fields of [['start', 'rule'], ['title'], ['time'], ['duration'], ['reminder']]) {
+    const values = task => JSON.stringify(fields.map(field => task[field]));
+    const before = values(original), requested = values(draft), stored = values(current);
+    if (requested === before) continue;
+    if (stored !== before && stored !== requested) return undefined;
+    for (const field of fields) result[field] = draft[field];
+  }
+  if (!current.rule && !result.rule && current.start !== result.start) {
+    result.done = current.done.includes(current.start) ? [result.start] : [];
+  }
+  return result;
+}
 export function durationLabel(n) {
   return [Math.floor(n/60) ? Math.floor(n/60)+' h' : '', n%60 ? n%60+' min' : ''].filter(Boolean).join(' ');
 }
@@ -28,12 +55,7 @@ function fold(line) {
   chunks.push(part); return chunks.join('\r\n');
 }
 export function calendarFile(t) {
-  let first=t.start;
-  // The first selected weekday can fall in the next active week.
-  if(t.rule?.unit==='week' && !occurs(t,first)) {
-    const w=weekday(first), later=t.rule.days.filter(x=>x>w);
-    first=shift(first,later.length?Math.min(...later)-w:7*t.rule.every-w+Math.min(...t.rule.days));
-  }
+  const first=firstOccurrence(t);
   const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Tagesliste//DE','CALSCALE:GREGORIAN','BEGIN:VEVENT','UID:'+t.id+'@daily-tasks','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,''),'DTSTART:'+first.replaceAll('-','')+'T'+t.time.replace(':','')+'00','SUMMARY:'+escapeText(t.title)];
   if(t.duration) lines.push('DURATION:PT'+t.duration+'M');
   if(t.rule) {

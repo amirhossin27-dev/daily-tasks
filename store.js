@@ -15,11 +15,12 @@ export async function update(id,change) {
   const db=await connection;
   return new Promise((resolve,reject)=>{
     const tx=db.transaction('tasks','readwrite'), store=tx.objectStore('tasks'), get=store.get(id);
+    let next;
     get.onsuccess=()=>{
-      const next=change(get.result);
+      next=change(get.result);
       if(next===null) store.delete(id);
       else if(next!==undefined) store.put(next);
     };
-    tx.oncomplete=resolve; tx.onabort=()=>reject(tx.error);
+    tx.oncomplete=()=>resolve(next); tx.onabort=()=>reject(tx.error);
   });
 }
