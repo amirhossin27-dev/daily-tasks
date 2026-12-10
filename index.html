@@ -13,7 +13,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="./checklist-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="./checklist-16.png">
 <link rel="stylesheet" href="./style.css?v=4">
-<script type="module" src="./app.js?v=5"></script>
+<script type="module" src="./app.js?v=6"></script>
 </head>
 <body>
 <main>
@@ -39,5 +39,5 @@
 <button class="primary" type="submit">Aufgabe speichern</button>
 <button type="button" id="export" class="secondary wide" hidden>In Kalender übernehmen (.ics)</button>
 <button type="button" id="remove" class="delete wide" hidden>Aufgabe löschen</button></form></dialog>
-<dialog id="notice" aria-labelledby="noticeTitle"><div class="sheet"><h2 id="noticeTitle">Erinnerung</h2><p id="noticeText"></p><button class="primary close">Schließen</button></div></dialog>
+<dialog id="notice" aria-labelledby="noticeTitle" aria-describedby="noticeText"><div class="sheet"><h2 id="noticeTitle">Erinnerung</h2><div id="noticeText" aria-live="polite"></div><button class="primary close">Schließen</button></div></dialog>
 <div id="status" role="status" hidden></div></body></html>

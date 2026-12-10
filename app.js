@@ -28,7 +28,11 @@ function render(){
   $('progressLabel').textContent=finished+' von '+visible.length+' erledigt';
   $('progress').max=visible.length||1; $('progress').value=finished;
   $('empty').hidden=visible.length>0;
-  $('list').replaceChildren(...visible.map(t=>{
+  const list = $('list');
+  const focused = document.activeElement;
+  const previousRow = list.contains(focused) ? focused.closest('li') : null;
+  let nextFocus;
+  list.replaceChildren(...visible.map(t=>{
     const checked=t.done.includes(selected), li=el('li',checked?'done':'');
     const toggle=el('button','check'); toggle.setAttribute('aria-pressed',String(checked)); toggle.setAttribute('aria-label',t.title+' als '+(checked?'offen':'erledigt')+' markieren');
     toggle.append(el('span','circle',checked?'✓':''));
@@ -47,8 +51,13 @@ function render(){
       bell.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 17h14c-2-2-2-4-2-7a5 5 0 0 0-10 0c0 3 0 5-2 7ZM10 20c1 1 3 1 4 0"/></svg>';text.append(bell);
     }
     const clock=el('time','',t.time); clock.dateTime=t.time;
+    li.dataset.taskId = t.id;
+    if (previousRow?.dataset.taskId === t.id) {
+      nextFocus = focused.classList.contains('check') ? toggle : btn;
+    }
     btn.append(text,clock);btn.onclick=()=>openEditor(t);li.append(toggle,btn);return li;
   }));
+  if (previousRow) (nextFocus || list.querySelector('.check') || $('add')).focus({preventScroll:true});
 }
 $('prev').onclick=()=>selectDay(shift(selected,-1)); $('next').onclick=()=>selectDay(shift(selected,1));
 function calendar(){
@@ -74,11 +83,25 @@ function options(){
   $('customDuration').hidden=$('duration').value!=='custom';
   for(const id of ['hours','minutes']) $(id).disabled=$('customDuration').hidden;
   $('reminderHelp').hidden=$('reminder').value==='-1';
-  $('weekdays').replaceChildren(...dayNames.map((name,i)=>{
-    const b=el('button','',name);b.type='button';b.setAttribute('aria-pressed',String(chosenDays.has(i)));
-    b.onclick=()=>{if(chosenDays.has(i)){if(chosenDays.size===1)return;chosenDays.delete(i);}else chosenDays.add(i);explicitDays=true;options();};return b;
-  }));
+  Array.from($('weekdays').children).forEach((button, day) => {
+    button.setAttribute('aria-pressed',String(chosenDays.has(day)));
+  });
 }
+dayNames.forEach((name, day) => {
+  const button = el('button','',name);
+  button.type = 'button';
+  button.onclick = () => {
+    if (chosenDays.has(day)) {
+      if (chosenDays.size === 1) return;
+      chosenDays.delete(day);
+    } else {
+      chosenDays.add(day);
+    }
+    explicitDays = true;
+    button.setAttribute('aria-pressed',String(chosenDays.has(day)));
+  };
+  $('weekdays').append(button);
+});
 for(const id of ['duration','repeat','unit','reminder']) $(id).onchange=options;
 $('start').onchange=()=>{if($('start').value&&!explicitDays){chosenDays=new Set([weekday($('start').value)]);options();}};
 function openEditor(t){
@@ -142,7 +165,12 @@ function tick(){
     if(at>Math.max(lastReminder,now-60000)&&at<=now)due.push(t.title+' · '+t.time);
   }
   lastReminder=now;
-  if(due.length){$('noticeText').textContent=due.join(' / ');if(!$('notice').open)$('notice').showModal();}
+  if (due.length) {
+    const dialog = $('notice'), messages = $('noticeText');
+    if (!dialog.open) messages.replaceChildren();
+    for (const message of due) messages.append(el('p','',message));
+    if (!dialog.open) dialog.showModal();
+  }
 }
 await refresh().catch(error);setInterval(tick,5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh().then(tick).catch(error);}});
