@@ -28,7 +28,8 @@ function render(){
     const toggle=el('button','check'); toggle.setAttribute('aria-pressed',String(checked)); toggle.setAttribute('aria-label',t.title+' als '+(checked?'offen':'erledigt')+' markieren');
     toggle.append(el('span','circle',checked?'✓':''));
     toggle.onclick=()=>{const k=selected;write(t.id,row=>row?{...row,done:row.done.includes(k)?row.done.filter(d=>d!==k):[...row.done,k]}:undefined).catch(error);};
-    const btn=el('button','task'), text=el('span','tasktext',t.title);
+    const btn=el('button','task'), text=el('span','tasktext');
+    text.append(el('span','task-title',t.title));
     if(t.duration) text.append(el('span','duration',durationLabel(t.duration)));
     if(t.reminder>=0){
       const bell=el('span','bell'); bell.setAttribute('aria-label','Erinnerung aktiv');

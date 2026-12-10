@@ -1,7 +1,7 @@
 const prefix = 'daily-tasks:' + self.registration.scope + ':';
-const cacheName = prefix + 'v3';
+const cacheName = prefix + 'v4';
 const shell = [
-  './', './index.html', './style.css?v=b3', './app.js', './model.js', './store.js',
+  './', './index.html', './style.css?v=4', './app.js?v=4', './model.js', './store.js',
   './manifest.webmanifest?v=b3', './favicon.ico', './checklist-16.png',
   './checklist-32.png', './checklist-180.png', './checklist-192.png', './checklist-512.png'
 ];
