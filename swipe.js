@@ -87,6 +87,8 @@ export function setupSwipe(list) {
   window.addEventListener('pointerup', finish);
   window.addEventListener('pointercancel', finish);
   list.addEventListener('click', event => {
+    // Keyboard and assistive activation have no pointer click count.
+    if (event.detail === 0) return;
     if (suppressClick || (opened?.contains(event.target) && !event.target.closest('.swipe-action'))) {
       event.preventDefault();
       event.stopImmediatePropagation();

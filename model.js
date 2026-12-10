@@ -59,13 +59,48 @@ export function deleteOccurrence(task, origin, day) {
     done:task.done.filter(k => k !== origin), priorities:(task.priorities || []).filter(k => k !== origin)};
 }
 
+function nextWeekly(day, rule) {
+  const current = weekday(day);
+  const later = rule.days.filter(d => d > current);
+  const next = later.length ? Math.min(...later) : 7 * rule.every + Math.min(...rule.days);
+  return shift(day, next - current);
+}
+
 export function firstOccurrence(task) {
   const {start, rule} = task;
-  if (rule?.unit !== 'week' || occurs(task, start)) return start;
-  const startDay = weekday(start);
-  const later = rule.days.filter(day => day > startDay);
-  const distance = later.length ? Math.min(...later) - startDay : 7 * rule.every + Math.min(...rule.days) - startDay;
-  return shift(start, distance);
+  return rule?.unit === 'week' && !occurs(task, start) ? nextWeekly(start, rule) : start;
+}
+
+function nextScheduled(day, rule) {
+  if (rule.unit === 'day') return shift(day, rule.every);
+  if (rule.unit === 'week') return nextWeekly(day, rule);
+  const month = date(day), dayOfMonth = month.getDate();
+  do {
+    month.setDate(1);
+    month.setMonth(month.getMonth() + rule.every);
+    const candidate = new Date(month);
+    candidate.setDate(dayOfMonth);
+    if (candidate.getMonth() === month.getMonth()) return key(candidate);
+  } while (Number.isFinite(month.getTime()));
+  throw new RangeError('Termin außerhalb des unterstützten Datumsbereichs');
+}
+
+// Keep the original occurrence ID for priority and use its displayed day for navigation.
+export function editorOccurrence(task, origin) {
+  const excluded = new Set(task.excluded);
+  if (origin && occurs(task, origin) && !excluded.has(origin)) return origin;
+  let first = firstOccurrence(task);
+  if (!task.rule) return first;
+  while (excluded.has(first) || task.moves?.[first]) first = nextScheduled(first, task.rule);
+  let earliestDay = first;
+  for (const [source, day] of Object.entries(task.moves || {})) {
+    if (excluded.has(source) || !occurs(task, source)) continue;
+    if (day < earliestDay || (day === earliestDay && source < first)) {
+      first = source;
+      earliestDay = day;
+    }
+  }
+  return first;
 }
 
 // Read and merge against the stored row inside the same IndexedDB transaction.
@@ -95,8 +130,7 @@ export function saveEditorTask(original, draft, current, origin, day, priority) 
   const saved = mergeTask(original, draft, current);
   if (!saved) return undefined;
   const previous = Boolean(original?.priorities?.includes(origin));
-  const target = origin && occurs(saved, origin) && !saved.excluded?.includes(origin)
-    ? origin : firstOccurrence(saved);
+  const target = editorOccurrence(saved, origin);
   if (previous !== priority || (priority && target !== origin)) {
     const dates = new Set(saved.priorities);
     if (origin && target !== origin) dates.delete(origin);

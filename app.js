@@ -1,5 +1,5 @@
-import {setupSwipe} from './swipe.js?v=9';
-import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,firstOccurrence,saveEditorTask,deleteTask,deleteOccurrence,durationLabel,calendarFile} from './model.js?v=8';
+import {setupSwipe} from './swipe.js?v=10';
+import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,editorOccurrence,saveEditorTask,deleteTask,deleteOccurrence,durationLabel,calendarFile} from './model.js?v=10';
 import {all,update} from './store.js?v=5';
 
 const $=id=>document.getElementById(id);
@@ -193,16 +193,25 @@ function renderFavorites() {
   picker.setAttribute('aria-label',label);
   const placeholder = new Option(label,'');
   placeholder.disabled = true;
-  picker.replaceChildren(placeholder,...favorites.map(task => new Option(task.title+' · '+task.time,task.id)));
+  const labels = favorites.map(task => task.title+' · '+task.time);
+  const counts = new Map();
+  for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
+  const choices = favorites.map((task, index) => {
+    const label = labels[index];
+    const duration = durationLabel(task.duration || 0) || 'ohne Dauer';
+    return new Option(counts.get(label) > 1 ? label+' · '+duration : label, task.id);
+  });
+  picker.replaceChildren(placeholder,...choices);
   picker.value = '';
 }
 $('favoriteChoices').onchange = async event => {
   const picker = event.currentTarget;
+  const label = picker.selectedOptions[0]?.text;
   const task = tasks.find(item => item.id === picker.value && item.favorite);
   picker.value = '';
   if (!task) return;
   if (managingFavorites) {
-    if (!confirm('„'+task.title+'“ aus den Favoriten entfernen?')) return;
+    if (!confirm('„'+label+'“ aus den Favoriten entfernen?')) return;
     try {
       await write(task.id, current => {
         if (!current?.favorite) return undefined;
@@ -264,10 +273,9 @@ $('form').onsubmit=async e=>{
       return;
     }
     $('editor').close();
-    if (!occurrencesOn(saved,selected).length) {
-      const first = firstOccurrence(saved);
-      selectDay(saved.moves?.[first] || first);
-    }
+    const target = editorOccurrence(saved, origin);
+    const dayToShow = saved.moves?.[target] || target;
+    if (dayToShow !== selected) selectDay(dayToShow);
     toast('Aufgabe gespeichert');
   }catch{error();}finally{if(btn)btn.disabled=false;}
 };
@@ -283,7 +291,9 @@ function askDelete(task, origin, day, entireSeries = false) {
   pendingDelete = {task, origin, day, entireSeries};
   closeSwipe();
   $('deleteHeading').textContent = entireSeries ? 'Gesamte Serie löschen?' : 'Termin löschen?';
-  $('deleteDetails').textContent = task.title+' · '+targetLabel(day)+' · '+task.time;
+  const source = !entireSeries && origin !== day
+    ? ' · verschoben vom '+format(origin,{day:'numeric', month:'numeric', year:'numeric'}) : '';
+  $('deleteDetails').textContent = task.title+' · '+targetLabel(day)+' · '+task.time+source;
   $('deleteScope').textContent = entireSeries ? 'Alle Termine dieser Serie werden gelöscht.'
     : task.rule ? 'Die übrigen Termine der Serie bleiben erhalten.' : '';
   $('confirmDelete').textContent = entireSeries ? 'Serie löschen' : 'Termin löschen';

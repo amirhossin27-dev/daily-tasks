@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calendarFile, firstOccurrence, mergeTask, occurs, occurrencesOn, moveOccurrence, shift, saveEditorTask, deleteOccurrence, deleteTask} from '../model.js';
+import {calendarFile, editorOccurrence, firstOccurrence, mergeTask, occurs, occurrencesOn, moveOccurrence, shift, saveEditorTask, deleteOccurrence, deleteTask} from '../model.js';
 
 const task = {
   id: 'existing', title: 'Lesen', start: '2026-12-10', time: '18:30',
@@ -96,4 +96,25 @@ test('one-off priority moves and deleting the favorite retains only its reusable
   assert.deepEqual(occurrencesOn(template,next),[]);
   assert.equal(mergeTask(moved,moved,template),undefined);
   assert.equal(deleteTask(task),null);
+});
+
+test('after changing rhythm, priority and navigation skip an excluded series start', () => {
+  const daily = {...task, rule:{unit:'day', every:1}, excluded:[task.start]};
+  const friday = shift(task.start,1);
+  const draft = {...daily, rule:{unit:'week', every:1, days:[3]}};
+  const saved = saveEditorTask(daily,draft,daily,friday,friday,true);
+  const target = editorOccurrence(saved,friday);
+  assert.equal(target,'2026-12-17');
+  assert.deepEqual(saved.priorities,[target]);
+  assert.deepEqual(occurrencesOn(saved,target),[target]);
+  assert.match(calendarFile(saved),/DTSTART:20261210T183000/);
+});
+
+test('visible fallback compares moved dates with the next regular date across short months', () => {
+  const monthly = {...task, start:'2027-01-31', rule:{unit:'month',every:1},
+    excluded:['2027-01-31'], moves:{'2027-03-31':'2027-06-05'}};
+  assert.equal(editorOccurrence(monthly),'2027-05-31');
+  monthly.moves['2027-03-31'] = '2027-04-01';
+  assert.equal(editorOccurrence(monthly),'2027-03-31');
+  assert.deepEqual(occurrencesOn(monthly,'2027-04-01'),['2027-03-31']);
 });
