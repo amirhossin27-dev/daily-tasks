@@ -137,4 +137,13 @@ function tick(){
 }
 await refresh().catch(error);setInterval(tick,5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh().then(tick).catch(error);}});
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>toast('Offline-Modus konnte nicht aktiviert werden.'));
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js', {updateViaCache: 'none'}).then(registration => {
+    const checkForUpdate = () => {
+      if (!document.hidden && navigator.onLine) registration.update().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', checkForUpdate);
+    window.addEventListener('online', checkForUpdate);
+    checkForUpdate();
+  }).catch(() => toast('Offline-Modus konnte nicht aktiviert werden.'));
+}
