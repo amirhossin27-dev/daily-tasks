@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1321">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Tagesliste</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-192.png">
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<main>
+<header><h1 id="heading">Heute</h1>
+<nav aria-label="Kalendertag"><button class="arrow" id="prev" aria-label="Vorheriger Tag">‹</button><button id="dateButton" aria-label="Kalender öffnen"></button><button class="arrow" id="next" aria-label="Nächster Tag">›</button></nav>
+</header>
+<section aria-label="Aufgaben"><div id="progressLabel" aria-live="polite"></div><progress id="progress" max="1" value="0" aria-labelledby="progressLabel"></progress>
+<ul id="list"></ul><div id="empty" hidden><span class="emptycheck" aria-hidden="true">✓</span><h2>Ein freier Tag</h2><p>Hier ist Platz für deine erste Aufgabe.</p></div></section>
+<footer><button id="add" class="primary"><span aria-hidden="true">＋</span> Aufgabe hinzufügen</button></footer>
+</main>
+<dialog id="calendar" aria-labelledby="calendarTitle"><div class="sheet"><div class="sheethead"><h2 id="calendarTitle">Tag auswählen</h2><button class="close" aria-label="Kalender schließen">×</button></div><div class="monthnav"><button class="arrow" id="monthPrev" aria-label="Vorheriger Monat">‹</button><strong id="month"></strong><button class="arrow" id="monthNext" aria-label="Nächster Monat">›</button></div><div class="grid weekdays" aria-hidden="true"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div><div class="grid" id="days"></div><button id="today" class="secondary wide">Zu heute</button></div></dialog>
+<dialog id="editor" aria-labelledby="editorTitle"><form class="sheet" id="form"><div class="sheethead"><h2 id="editorTitle">Neue Aufgabe</h2><button type="button" class="close" aria-label="Abbrechen">×</button></div>
+<label class="titlefield">Titel<input id="title" required maxlength="160" placeholder="Was möchtest du erledigen?"></label>
+<div class="group"><label>Startdatum<input type="date" id="start" required></label><label>Uhrzeit<input type="time" id="time" required></label>
+<label>Dauer<select id="duration"><option value="0">Keine</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">1 h</option><option value="custom">Eigene Dauer</option></select></label>
+<div class="subfields" id="customDuration" hidden><label>Stunden<input type="number" id="hours" min="0" max="999" value="0"></label><label>Minuten<input type="number" id="minutes" min="0" max="59" value="0"></label></div></div>
+<div class="group"><label>Wiederholen<select id="repeat"><option value="once">Einmalig</option><option value="day">Täglich</option><option value="week">Wöchentlich</option><option value="month">Monatlich</option><option value="custom">Eigener Rhythmus</option></select></label>
+<div id="pattern" hidden><div class="subfields"><label>Alle<input id="interval" type="number" min="1" max="999" value="1" required></label><select aria-label="Intervalleinheit" id="unit"><option value="day">Tage</option><option value="week">Wochen</option><option value="month">Monate</option></select></div></div>
+<div id="weekbox" hidden><div class="fieldlabel">An diesen Tagen</div><div id="weekdays"></div></div>
+<p id="seriesNote" class="hint" hidden></p></div>
+<div class="group"><label>Erinnerung<select id="reminder"><option value="-1">Aus</option><option value="0">Zur Startzeit</option><option value="5">5 min vorher</option><option value="10">10 min vorher</option><option value="15">15 min vorher</option><option value="30">30 min vorher</option><option value="60">1 h vorher</option></select></label><p class="hint" id="reminderHelp" hidden>Die Tagesliste erinnert dich, solange sie geöffnet ist. Für einen Hinweis bei geschlossener App übernimm die Aufgabe nach dem Speichern in deinen Kalender.</p></div>
+<p id="scope" class="hint" hidden>Änderungen gelten für die gesamte Serie.</p>
+<button class="primary" type="submit">Aufgabe speichern</button>
+<button type="button" id="export" class="secondary wide" hidden>In Kalender übernehmen (.ics)</button>
+<button type="button" id="remove" class="delete wide" hidden>Aufgabe löschen</button></form></dialog>
+<dialog id="notice" aria-labelledby="noticeTitle"><div class="sheet"><h2 id="noticeTitle">Erinnerung</h2><p id="noticeText"></p><button class="primary close">Schließen</button></div></dialog>
+<div id="status" role="status" hidden></div></body></html>
