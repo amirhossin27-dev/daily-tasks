@@ -9,6 +9,7 @@ Eine installierbare, deutschsprachige Tagescheckliste für das iPhone. Die stati
 - Mit den Pfeilen wechselst du den Tag. Ein Tipp auf das Datum öffnet den Monatskalender.
 - Über **Aufgabe hinzufügen** legst du Titel und Uhrzeit fest. Die optionale Dauer erscheint in Minuten oder Stunden direkt hinter dem Titel.
 - Ein Tipp auf den Kreis hakt genau diesen Termin ab. Über den Titel bearbeitest du die Aufgabe. Änderungen und Löschung einer Serie gelten für die gesamte Serie.
+- Wische eine Aufgabe nach links und tippe auf **Morgen** (an anderen Kalendertagen **Folgetag**). Im Bearbeitungsdialog ist dieselbe Aktion mit Zieldatum verfügbar. Bei Serien verschiebst du nur den gewählten Termin. Die Bestätigung bietet **Rückgängig**.
 - Wiederholungen unterstützen beliebige Intervalle in Tagen, Wochen oder Monaten. Wochen können mehrere Wochentage enthalten. Monatliche Serien überspringen Monate ohne den gewählten Kalendertag.
 - Erinnerungen erscheinen bei geöffneter, sichtbarer App. Für Hinweise bei geschlossener App öffne eine gespeicherte Aufgabe und wähle **In Kalender übernehmen (.ics)**. Importiere die Datei in einen Kalender mit aktivierten Mitteilungen. Sie enthält Wiederholung und Alarm. Änderungen an der Tagesliste werden nicht mit importierten Terminen synchronisiert.
 

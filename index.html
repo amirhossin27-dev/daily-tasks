@@ -12,8 +12,8 @@
 <link rel="icon" type="image/x-icon" href="./favicon.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./checklist-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="./checklist-16.png">
-<link rel="stylesheet" href="./style.css?v=4">
-<script type="module" src="./app.js?v=6"></script>
+<link rel="stylesheet" href="./style.css?v=7">
+<script type="module" src="./app.js?v=7"></script>
 </head>
 <body>
 <main>
@@ -37,6 +37,7 @@
 <div class="group"><label>Erinnerung<select id="reminder"><option value="-1">Aus</option><option value="0">Zur Startzeit</option><option value="5">5 min vorher</option><option value="10">10 min vorher</option><option value="15">15 min vorher</option><option value="30">30 min vorher</option><option value="60">1 h vorher</option></select></label><p class="hint" id="reminderHelp" hidden>Die Tagesliste erinnert dich, solange sie geöffnet ist. Für einen Hinweis bei geschlossener App übernimm die Aufgabe nach dem Speichern in deinen Kalender.</p></div>
 <p id="scope" class="hint" hidden>Änderungen gelten für die gesamte Serie.</p>
 <button class="primary" type="submit">Aufgabe speichern</button>
+<button type="button" id="postpone" class="secondary wide" hidden></button>
 <button type="button" id="export" class="secondary wide" hidden>In Kalender übernehmen (.ics)</button>
 <button type="button" id="remove" class="delete wide" hidden>Aufgabe löschen</button></form></dialog>
 <dialog id="notice" aria-labelledby="noticeTitle" aria-describedby="noticeText"><div class="sheet"><h2 id="noticeTitle">Erinnerung</h2><div id="noticeText" aria-live="polite"></div><button class="primary close">Schließen</button></div></dialog>

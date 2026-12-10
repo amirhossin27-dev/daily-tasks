@@ -1,4 +1,5 @@
-import {key,date,shift,weekday,dayNames,occurs,firstOccurrence,mergeTask,durationLabel,calendarFile} from './model.js?v=5';
+import {setupSwipe} from './swipe.js?v=7';
+import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,firstOccurrence,mergeTask,durationLabel,calendarFile} from './model.js?v=7';
 import {all,update} from './store.js?v=5';
 
 const $=id=>document.getElementById(id);
@@ -7,7 +8,43 @@ const format=(k,options)=>date(k).toLocaleDateString('de-DE',options);
 const nowKey=()=>key(new Date());
 let selected=nowKey(), observedToday=selected, monthStart, tasks=[], editing=null, chosenDays=new Set(), explicitDays=false, rev=0, toastTimer;
 const channel='BroadcastChannel' in window ? new BroadcastChannel('daily-tasks:updates') : null;
-function toast(message){clearTimeout(toastTimer); $('status').textContent=message; $('status').hidden=false; toastTimer=setTimeout(()=>$('status').hidden=true,4200);}
+const closeSwipe = setupSwipe($('list'));
+let editorOrigin, editorDay, originalFields;
+function toast(message, undo) {
+  clearTimeout(toastTimer);
+  const status = $('status');
+  status.replaceChildren(el('span','',message));
+  if (undo) {
+    const button = el('button','','Rückgängig');
+    button.onclick = async () => {
+      clearTimeout(toastTimer);
+      button.disabled = true;
+      try { await undo(); } catch { button.disabled = false; error(); }
+    };
+    status.append(button);
+  }
+  status.hidden = false;
+  toastTimer = setTimeout(() => { status.hidden = true; }, undo ? 12000 : 4200);
+}
+function targetLabel(day) {
+  return format(day,{weekday:'short', day:'numeric', month:'numeric'});
+}
+async function postpone(task, origin, from, inEditor = false) {
+  const to = shift(from, 1);
+  const saved = await write(task.id, current => {
+    if (Boolean(current?.rule) !== Boolean(task.rule)) return undefined;
+    return moveOccurrence(current, origin, from, to);
+  });
+  if (!saved) { alert('Dieser Termin wurde inzwischen geändert. Öffne ihn erneut.'); return; }
+  if (inEditor) $('editor').close();
+  toast('Auf '+targetLabel(to)+' verschoben', async () => {
+    const undone = await write(task.id, current => {
+      if (Boolean(current?.rule) !== Boolean(saved.rule)) return undefined;
+      return moveOccurrence(current, saved.rule ? origin : to, to, from);
+    });
+    toast(undone ? 'Verschieben rückgängig gemacht' : 'Der Termin wurde inzwischen geändert.');
+  });
+}
 function error(){alert('Die Aufgaben konnten nicht lokal geladen oder gespeichert werden. Prüfe den verfügbaren Gerätespeicher.');}
 async function refresh(){const version=++rev; const rows=await all(); if(rev===version){tasks=rows; render();}}
 async function write(id,fn){
@@ -23,8 +60,11 @@ function render(){
   const today=nowKey();
   $('heading').textContent=selected===today?'Heute':selected===shift(today,1)?'Morgen':selected===shift(today,-1)?'Gestern':format(selected,{weekday:'long'});
   $('dateButton').textContent=format(selected,{weekday:'short',day:'numeric',month:'long',...(selected.slice(0,4)!==today.slice(0,4)?{year:'numeric'}:{})});
-  const visible=tasks.filter(t=>occurs(t,selected)).sort((a,b)=>a.time.localeCompare(b.time)||a.title.localeCompare(b.title,'de'));
-  const finished=visible.filter(t=>t.done.includes(selected)).length;
+  const day = selected;
+  const visible = tasks.flatMap(task => occurrencesOn(task, day).map(origin => ({task, origin})))
+    .sort((a,b) => a.task.time.localeCompare(b.task.time) || a.task.title.localeCompare(b.task.title,'de'));
+  const finished = visible.filter(({task, origin}) => task.done.includes(origin)).length;
+  closeSwipe();
   $('progressLabel').textContent=finished+' von '+visible.length+' erledigt';
   $('progress').max=visible.length||1; $('progress').value=finished;
   $('empty').hidden=visible.length>0;
@@ -32,30 +72,44 @@ function render(){
   const focused = document.activeElement;
   const previousRow = list.contains(focused) ? focused.closest('li') : null;
   let nextFocus;
-  list.replaceChildren(...visible.map(t=>{
-    const checked=t.done.includes(selected), li=el('li',checked?'done':'');
+  list.replaceChildren(...visible.map(({task:t, origin})=>{
+    const checked=t.done.includes(origin), li=el('li',checked?'done':'');
     const toggle=el('button','check'); toggle.setAttribute('aria-pressed',String(checked)); toggle.setAttribute('aria-label',t.title+' als '+(checked?'offen':'erledigt')+' markieren');
     toggle.append(el('span','circle',checked?'✓':''));
     toggle.onclick=()=>{
-      const k=selected;
       write(t.id,row=>{
-        if (!row || !occurs(row,k) || row.done.includes(k) !== checked) return undefined;
-        return {...row,done:checked ? row.done.filter(d=>d!==k) : [...row.done,k]};
+        if (!row || !occurrencesOn(row,day).includes(origin) || row.done.includes(origin) !== checked) return undefined;
+        return {...row,done:checked ? row.done.filter(d=>d!==origin) : [...row.done,origin]};
       }).catch(error);
     };
     const btn=el('button','task'), text=el('span','tasktext');
     text.append(el('span','task-title',t.title));
     if(t.duration) text.append(el('span','duration',durationLabel(t.duration)));
+    if (origin !== day) text.append(el('span','origin','vom '+format(origin,{day:'numeric',month:'numeric'})));
     if(t.reminder>=0){
       const bell=el('span','bell'); bell.setAttribute('aria-label','Erinnerung aktiv');
       bell.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 17h14c-2-2-2-4-2-7a5 5 0 0 0-10 0c0 3 0 5-2 7ZM10 20c1 1 3 1 4 0"/></svg>';text.append(bell);
     }
     const clock=el('time','',t.time); clock.dateTime=t.time;
     li.dataset.taskId = t.id;
-    if (previousRow?.dataset.taskId === t.id) {
+    li.dataset.origin = origin;
+    if (previousRow?.dataset.taskId === t.id && previousRow.dataset.origin === origin) {
       nextFocus = focused.classList.contains('check') ? toggle : btn;
     }
-    btn.append(text,clock);btn.onclick=()=>openEditor(t);li.append(toggle,btn);return li;
+    btn.append(text,clock);
+    btn.onclick = () => openEditor(t, origin, day);
+    const move = el('button','move', day === today ? 'Morgen' : 'Folgetag');
+    const calendarIcon = el('span','move-icon');
+    calendarIcon.setAttribute('aria-hidden','true');
+    calendarIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5h6m-2.5-2.5L15 15l-2.5 2.5"/></svg>';
+    move.prepend(calendarIcon);
+    move.inert = true;
+    move.setAttribute('aria-label', t.title+' auf '+targetLabel(shift(day,1))+' verschieben');
+    move.onclick = () => postpone(t, origin, day).catch(error);
+    const content = el('div','row-content');
+    content.append(toggle, btn);
+    li.append(move, content);
+    return li;
   }));
   if (previousRow) (nextFocus || list.querySelector('.check') || $('add')).focus({preventScroll:true});
 }
@@ -104,7 +158,14 @@ dayNames.forEach((name, day) => {
 });
 for(const id of ['duration','repeat','unit','reminder']) $(id).onchange=options;
 $('start').onchange=()=>{if($('start').value&&!explicitDays){chosenDays=new Set([weekday($('start').value)]);options();}};
-function openEditor(t){
+function formFields() {
+  const fields = [...$('form').querySelectorAll('input,select')].map(field => field.value);
+  return JSON.stringify([fields, [...chosenDays].sort()]);
+}
+function openEditor(t, origin, day = selected){
+  closeSwipe();
+  editorOrigin = origin;
+  editorDay = day;
   editing=t||null;$('form').reset();
   $('editorTitle').textContent=t?'Aufgabe bearbeiten':'Neue Aufgabe';
   $('title').value=t?.title||'';$('start').value=t?.start||selected;
@@ -117,7 +178,9 @@ function openEditor(t){
   chosenDays=new Set(r?.days?.length?r.days:[weekday($('start').value)]);
   $('reminder').value=String(t?.reminder??-1);
   $('remove').hidden=$('export').hidden=!editing;$('scope').hidden=!r;
-  options();$('editor').showModal();$('editor').scrollTop=0;
+  $('postpone').hidden = !t;
+  $('postpone').textContent = 'Diesen Termin auf '+targetLabel(shift(day,1))+' verschieben';
+  options(); originalFields = formFields(); $('editor').showModal();$('editor').scrollTop=0;
 }
 $('add').onclick=()=>openEditor(null);
 function readForm(){
@@ -139,9 +202,19 @@ $('form').onsubmit=async e=>{
       return;
     }
     $('editor').close();
-    if(!occurs(saved,selected)) selectDay(firstOccurrence(saved));
+    if (!occurrencesOn(saved,selected).length) {
+      const first = firstOccurrence(saved);
+      selectDay(saved.moves?.[first] || first);
+    }
     toast('Aufgabe gespeichert');
   }catch{error();}finally{if(btn)btn.disabled=false;}
+};
+$('postpone').onclick = async () => {
+  if (formFields() !== originalFields && !confirm('Ungespeicherte Eingaben verwerfen und den gespeicherten Termin verschieben?')) return;
+  const button = $('postpone');
+  button.disabled = true;
+  try { await postpone(editing, editorOrigin, editorDay, true); } catch { error(); }
+  finally { button.disabled = false; }
 };
 $('remove').onclick=async()=>{
   const t=tasks.find(t=>t.id===editing?.id);if(!t||!confirm(t.rule?'Die gesamte Aufgabenserie löschen?':'Diese Aufgabe löschen?'))return;
@@ -150,7 +223,7 @@ $('remove').onclick=async()=>{
 $('export').onclick=()=>{
   if(!$('form').reportValidity())return;
   const task=readForm();if(!task)return;
-  const url=URL.createObjectURL(new Blob([calendarFile(task)],{type:'text/calendar;charset=utf-8'}));
+  const url=URL.createObjectURL(new Blob([calendarFile({...editing, ...task})],{type:'text/calendar;charset=utf-8'}));
   const link=el('a');link.href=url;link.download='Tagesliste-'+task.start+'.ics';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 };
 let lastReminder=Date.now()-1000;
@@ -160,9 +233,13 @@ function tick(){
   if(document.hidden){lastReminder=now;return;}
   const due=[];
   for(const k of [today,shift(today,1)])for(const t of tasks){
-    if(t.reminder<0||t.done.includes(k)||!occurs(t,k))continue;
+    if(t.reminder<0)continue;
     const at=new Date(k+'T'+t.time+':00').getTime()-60000*t.reminder;
-    if(at>Math.max(lastReminder,now-60000)&&at<=now)due.push(t.title+' · '+t.time);
+    if(at>Math.max(lastReminder,now-60000)&&at<=now) {
+      for (const origin of occurrencesOn(t,k)) {
+        if (!t.done.includes(origin)) due.push(t.title+' · '+t.time);
+      }
+    }
   }
   lastReminder=now;
   if (due.length) {

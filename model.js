@@ -13,6 +13,29 @@ export function occurs(t,k) {
   const a=date(t.start), b=date(k);
   return a.getDate()===b.getDate() && ((b.getFullYear()-a.getFullYear())*12+b.getMonth()-a.getMonth())%r.every===0;
 }
+// A series occurrence keeps its original date as its identity, including its checkmark.
+export function occurrencesOn(task, day) {
+  const starts = [];
+  if (occurs(task, day) && !task.moves?.[day]) starts.push(day);
+  if (task.rule) {
+    for (const [origin, target] of Object.entries(task.moves || {})) {
+      if (target === day && occurs(task, origin)) starts.push(origin);
+    }
+  }
+  return starts.sort();
+}
+
+export function moveOccurrence(task, origin, from, to) {
+  if (!task || !occurrencesOn(task, from).includes(origin)) return undefined;
+  if (!task.rule) {
+    return {...task, start: to, done: task.done.includes(origin) ? [to] : []};
+  }
+  const moves = {...task.moves};
+  if (to === origin) delete moves[origin];
+  else moves[origin] = to;
+  return {...task, moves};
+}
+
 export function firstOccurrence(task) {
   const {start, rule} = task;
   if (rule?.unit !== 'week' || occurs(task, start)) return start;
@@ -35,6 +58,7 @@ export function mergeTask(original, draft, current) {
     if (stored !== before && stored !== requested) return undefined;
     for (const field of fields) result[field] = draft[field];
   }
+  if (!result.rule) delete result.moves;
   if (!current.rule && !result.rule && current.start !== result.start) {
     result.done = current.done.includes(current.start) ? [result.start] : [];
   }
@@ -56,12 +80,24 @@ function fold(line) {
 }
 export function calendarFile(t) {
   const first=firstOccurrence(t);
-  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Tagesliste//DE','CALSCALE:GREGORIAN','BEGIN:VEVENT','UID:'+t.id+'@daily-tasks','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,''),'DTSTART:'+first.replaceAll('-','')+'T'+t.time.replace(':','')+'00','SUMMARY:'+escapeText(t.title)];
-  if(t.duration) lines.push('DURATION:PT'+t.duration+'M');
-  if(t.rule) {
-    const r=t.rule, freq={day:'DAILY',week:'WEEKLY',month:'MONTHLY'}[r.unit];
-    lines.push('RRULE:FREQ='+freq+';INTERVAL='+r.every+(r.unit==='week'?';WKST=MO;BYDAY='+r.days.map(d=>['MO','TU','WE','TH','FR','SA','SU'][d]).join(','):''));
+  const stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
+  const at = day => day.replaceAll('-','')+'T'+t.time.replace(':','')+'00';
+  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Tagesliste//DE','CALSCALE:GREGORIAN'];
+  function event(day, origin) {
+    lines.push('BEGIN:VEVENT','UID:'+t.id+'@daily-tasks','DTSTAMP:'+stamp,'DTSTART:'+at(day),'SUMMARY:'+escapeText(t.title));
+    if (origin) lines.push('RECURRENCE-ID:'+at(origin));
+    if (t.duration) lines.push('DURATION:PT'+t.duration+'M');
+    if (t.rule && !origin) {
+      const r=t.rule, freq={day:'DAILY',week:'WEEKLY',month:'MONTHLY'}[r.unit];
+      lines.push('RRULE:FREQ='+freq+';INTERVAL='+r.every+(r.unit==='week'?';WKST=MO;BYDAY='+r.days.map(d=>['MO','TU','WE','TH','FR','SA','SU'][d]).join(','):''));
+    }
+    if(t.reminder>=0) lines.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+escapeText(t.title),'TRIGGER:'+(t.reminder?'-PT'+t.reminder+'M':'PT0M'),'END:VALARM');
+    lines.push('END:VEVENT');
   }
-  if(t.reminder>=0) lines.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+escapeText(t.title),'TRIGGER:'+(t.reminder?'-PT'+t.reminder+'M':'PT0M'),'END:VALARM');
-  lines.push('END:VEVENT','END:VCALENDAR'); return lines.map(fold).join('\r\n')+'\r\n';
+  event(first);
+  for (const [origin, target] of Object.entries(t.moves || {})) {
+    if (t.rule && occurs(t, origin)) event(target, origin);
+  }
+  lines.push('END:VCALENDAR');
+  return lines.map(fold).join('\r\n')+'\r\n';
 }
