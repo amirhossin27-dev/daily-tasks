@@ -96,3 +96,6 @@ time.prioritized { color: #ee9484; font-weight: 650; }
 .detailrow .kcal { width: 58px; }
 #details .hint { border-top: 1px solid var(--line); padding: 8px 0 12px; margin: 0; }
 #mealForm > .primary { margin-top: 0; }
+/* Center the time on the whole meal row (title plus food line). */
+.has-meal .task, .has-meal .mealline { padding-right: 58px; }
+.has-meal time { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
