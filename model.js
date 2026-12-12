@@ -40,6 +40,7 @@ export function moveOccurrence(task, origin, from, to) {
 function redateOneOff(task, to) {
   const result = {...task, start:to, done:task.done.includes(task.start) ? [to] : []};
   if (task.priorities) result.priorities = task.priorities.includes(task.start) ? [to] : [];
+  if (task.meals) result.meals = task.meals[task.start]?.length ? {[to]: task.meals[task.start]} : {};
   return result;
 }
 
@@ -53,9 +54,10 @@ export function deleteTask(task) {
 export function deleteOccurrence(task, origin, day) {
   if (!task || !occurrencesOn(task, day).includes(origin)) return undefined;
   if (!task.rule) return deleteTask(task);
-  const moves = {...task.moves};
+  const moves = {...task.moves}, meals = {...task.meals};
   delete moves[origin];
-  return {...task, moves, excluded:[...(task.excluded || []), origin],
+  delete meals[origin];
+  return {...task, moves, meals, excluded:[...(task.excluded || []), origin],
     done:task.done.filter(k => k !== origin), priorities:(task.priorities || []).filter(k => k !== origin)};
 }
 
@@ -109,7 +111,7 @@ export function mergeTask(original, draft, current) {
   if (!current || current.templateOnly) return undefined;
   const result = {...current};
   // Start date and recurrence describe a single schedule.
-  for (const fields of [['start', 'rule'], ['title'], ['time'], ['duration'], ['reminder'], ['favorite']]) {
+  for (const fields of [['start', 'rule'], ['title'], ['time'], ['duration'], ['reminder'], ['favorite'], ['meal']]) {
     const values = task => JSON.stringify(fields.map(field => task[field]));
     const before = values(original), requested = values(draft), stored = values(current);
     if (requested === before) continue;
@@ -140,6 +142,58 @@ export function saveEditorTask(original, draft, current, origin, day, priority) 
   }
   return saved;
 }
+// Meals: a task tracks food when its switch is on, or by default when its title names a meal.
+const mealWords = /(^|[^\p{L}])(frühstück|brunch|mittagessen|mittag|abendessen|abendbrot|snack|zwischenmahlzeit)([^\p{L}]|$)/iu;
+export const isMealTitle = title => mealWords.test(title || '');
+export const tracksMeals = task => task.meal ?? isMealTitle(task.title);
+export const sameFood = (a, b) => a.trim().toLocaleLowerCase('de') === b.trim().toLocaleLowerCase('de');
+
+// Food is stored per occurrence, keyed by its original date like completions.
+export function setMeal(task, origin, day, items) {
+  if (!task || task.templateOnly || !occurrencesOn(task, day).includes(origin)) return undefined;
+  const meals = {...task.meals};
+  const clean = [];
+  for (const item of items) {
+    const name = item.name.trim();
+    if (!name || clean.some(other => sameFood(other.name, name))) continue;
+    const entry = {name};
+    if (item.amount?.trim()) entry.amount = item.amount.trim();
+    const kcal = Number.parseInt(item.kcal, 10);
+    if (Number.isFinite(kcal) && kcal >= 0) entry.kcal = kcal;
+    clean.push(entry);
+  }
+  if (clean.length) meals[origin] = clean;
+  else delete meals[origin];
+  return {...task, meals};
+}
+
+// The most recent earlier entry of the same task, used for "Wie gestern".
+export function previousMeal(task, origin) {
+  const days = Object.keys(task.meals || {}).filter(k => k < origin && task.meals[k].length).sort();
+  const last = days.at(-1);
+  return last ? {day:last, items:task.meals[last]} : null;
+}
+
+// Every food ever entered, most recently eaten first, with its last amount and calories.
+export function foodHistory(tasks) {
+  const foods = new Map();
+  for (const task of tasks) {
+    for (const [day, items] of Object.entries(task.meals || {})) {
+      for (const item of items) {
+        const id = item.name.trim().toLocaleLowerCase('de');
+        const known = foods.get(id);
+        if (!known) foods.set(id, {...item, last:day, count:1});
+        else {
+          known.count++;
+          if (day >= known.last) Object.assign(known, item, {last:day});
+        }
+      }
+    }
+  }
+  return [...foods.values()].sort((a, b) => b.last.localeCompare(a.last) || b.count - a.count || a.name.localeCompare(b.name, 'de'))
+    .map(({last, count, ...item}) => item);
+}
+
 export function durationLabel(n) {
   return [Math.floor(n/60) ? Math.floor(n/60)+' h' : '', n%60 ? n%60+' min' : ''].filter(Boolean).join(' ');
 }

@@ -1,5 +1,5 @@
 import {setupSwipe} from './swipe.js?v=10';
-import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,editorOccurrence,saveEditorTask,deleteTask,deleteOccurrence,durationLabel,calendarFile} from './model.js?v=10';
+import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,editorOccurrence,saveEditorTask,deleteTask,deleteOccurrence,durationLabel,calendarFile,isMealTitle,tracksMeals,setMeal,previousMeal,foodHistory,sameFood} from './model.js?v=11';
 import {all,update} from './store.js?v=5';
 
 const $=id=>document.getElementById(id);
@@ -114,7 +114,25 @@ function render(){
     move.setAttribute('aria-label', t.title+' auf '+targetLabel(shift(day,1))+' verschieben');
     move.onclick = () => postpone(t, origin, day).catch(error);
     const content = el('div','row-content');
-    content.append(toggle, btn);
+    if (tracksMeals(t)) {
+      li.classList.add('has-meal');
+      const body = el('div','taskbody'), food = t.meals?.[origin] || [];
+      const line = el('button','mealline'+(food.length ? '' : ' empty'));
+      if (food.length) {
+        line.innerHTML = forkIcon;
+        line.append(el('span','',food.map(item => item.name).join(' · ')));
+        line.setAttribute('aria-label','Gegessen: '+food.map(item => item.name).join(', ')+' – bearbeiten');
+      } else {
+        line.append(el('span','','＋ Essen eintragen'));
+        line.setAttribute('aria-label','Essen zu '+t.title+' eintragen');
+      }
+      line.onclick = () => openMeal(t, origin, day);
+      if (previousRow?.dataset.taskId === t.id && previousRow.dataset.origin === origin && focused.classList.contains('mealline')) nextFocus = line;
+      body.append(btn, line);
+      content.append(toggle, body);
+    } else {
+      content.append(toggle, btn);
+    }
     const erase = el('button','erase swipe-action');
     erase.append(el('span','short-label','Löschen'),el('span','release-label','Löschen bestätigen'));
     const trash = el('span','move-icon');
@@ -129,6 +147,116 @@ function render(){
   }));
   if (previousRow) (nextFocus || list.querySelector('.check') || $('add')).focus({preventScroll:true});
 }
+const forkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 3v8m-3-8v5a3 3 0 0 0 6 0V3M7 11v10M17 21V3c-2.5 1-4 4-4 8h4"/></svg>';
+let mealTask, mealOrigin, mealDay, mealItems = [];
+const knownFoods = () => foodHistory(tasks);
+function foodFor(name) {
+  const known = knownFoods().find(item => sameFood(item.name, name));
+  return {name: known?.name ?? name.trim(), amount: known?.amount ?? '', kcal: known?.kcal ?? ''};
+}
+function addFood(name) {
+  if (!name.trim() || mealItems.some(item => sameFood(item.name, name))) return;
+  mealItems.push(foodFor(name));
+  renderMeal();
+}
+function openMeal(task, origin, day) {
+  closeSwipe();
+  mealTask = task; mealOrigin = origin; mealDay = day;
+  mealItems = (task.meals?.[origin] || []).map(item => ({...item, amount: item.amount ?? '', kcal: item.kcal ?? ''}));
+  $('mealTitle').textContent = task.title;
+  $('mealWhen').textContent = format(day,{weekday:'long'})+' · '+task.time;
+  $('food').value = '';
+  $('details').hidden = true;
+  $('toggleDetails').setAttribute('aria-expanded','false');
+  const before = previousMeal(task, origin);
+  $('sameAsBefore').hidden = !before;
+  if (before) {
+    $('sameLabel').textContent = before.day === shift(origin,-1) ? 'Wie gestern' : 'Wie am '+targetLabel(before.day);
+    $('sameItems').textContent = before.items.map(item => item.name).join(' · ');
+    $('sameAsBefore').onclick = () => {
+      mealItems = before.items.map(item => ({...item, amount: item.amount ?? '', kcal: item.kcal ?? ''}));
+      renderMeal();
+    };
+  }
+  renderMeal();
+  $('mealSheet').showModal();
+  $('mealSheet').scrollTop = 0;
+}
+function renderMeal() {
+  $('eaten').replaceChildren(...mealItems.map((item, index) => {
+    const chip = el('li','',item.name), remove = el('button','','×');
+    remove.type = 'button';
+    remove.setAttribute('aria-label',item.name+' entfernen');
+    remove.onclick = () => {
+      mealItems.splice(index,1);
+      renderMeal();
+      ($('eaten').querySelectorAll('button')[Math.min(index, mealItems.length-1)] || $('food')).focus();
+    };
+    chip.append(remove);
+    return chip;
+  }));
+  $('nothingEaten').hidden = mealItems.length > 0;
+  const recent = knownFoods().filter(item => !mealItems.some(other => sameFood(other.name, item.name))).slice(0,8);
+  $('recentBox').hidden = !recent.length;
+  $('recent').replaceChildren(...recent.map(item => {
+    const button = el('button');
+    button.type = 'button';
+    button.append(el('span','','＋'),' '+item.name);
+    button.setAttribute('aria-label',item.name+' hinzufügen');
+    button.onclick = () => { mealItems.push({...item, amount: item.amount ?? '', kcal: item.kcal ?? ''}); renderMeal(); };
+    return button;
+  }));
+  $('detailRows').replaceChildren(...mealItems.map(item => {
+    const row = el('div','detailrow');
+    const amount = el('input','amount'), kcal = el('input','kcal'), kcalLabel = el('label');
+    amount.value = item.amount; amount.maxLength = 30; amount.placeholder = 'Menge';
+    amount.setAttribute('aria-label','Menge '+item.name);
+    amount.oninput = () => { item.amount = amount.value; };
+    kcal.value = item.kcal; kcal.inputMode = 'numeric'; kcal.maxLength = 5; kcal.placeholder = '–';
+    kcal.setAttribute('aria-label','Kalorien '+item.name);
+    kcal.oninput = () => { item.kcal = kcal.value.replace(/\D/g,''); kcal.value = item.kcal; updateTotal(); };
+    kcalLabel.append(kcal,'kcal');
+    row.append(el('span','',item.name), amount, kcalLabel);
+    return row;
+  }));
+  updateTotal();
+}
+function updateTotal() {
+  const total = mealItems.reduce((sum, item) => sum + (Number.parseInt(item.kcal,10) || 0), 0);
+  $('kcalTotal').textContent = total ? total+' kcal' : '';
+}
+$('toggleDetails').onclick = () => {
+  const open = $('details').hidden;
+  $('details').hidden = !open;
+  $('toggleDetails').setAttribute('aria-expanded',String(open));
+  $('chevron').textContent = open ? '⌃' : '⌄';
+};
+function takeFood() {
+  const name = $('food').value;
+  $('food').value = '';
+  addFood(name);
+}
+$('addFood').onclick = () => { takeFood(); $('food').focus(); };
+$('food').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); takeFood(); }
+});
+$('mealForm').onsubmit = async event => {
+  event.preventDefault();
+  takeFood();
+  const button = event.submitter; if (button) button.disabled = true;
+  try {
+    const task = mealTask, origin = mealOrigin, day = mealDay, items = mealItems.map(item => ({...item}));
+    const saved = await write(task.id, current => setMeal(current, origin, day, items));
+    if (!saved) { alert('Dieser Termin wurde inzwischen geändert. Öffne ihn erneut.'); return; }
+    $('mealSheet').close();
+    toast(items.length ? 'Essen gespeichert' : 'Essen entfernt');
+  } catch { error(); } finally { if (button) button.disabled = false; }
+};
+$('editTask').onclick = () => {
+  const task = tasks.find(item => item.id === mealTask.id);
+  $('mealSheet').close();
+  if (task && occurrencesOn(task, mealDay).includes(mealOrigin)) openEditor(task, mealOrigin, mealDay);
+};
 $('prev').onclick=()=>selectDay(shift(selected,-1)); $('next').onclick=()=>selectDay(shift(selected,1));
 function calendar(){
   $('month').textContent=format(monthStart,{month:'long',year:'numeric'});
@@ -178,7 +306,11 @@ function formFields() {
   const fields = [...$('form').querySelectorAll('input,select')].map(field => field.type === 'checkbox' ? field.checked : field.value);
   return JSON.stringify([fields, [...chosenDays].sort()]);
 }
-let managingFavorites = false;
+let managingFavorites = false, mealChosen = false;
+// Follow the title until the switch is set by hand or was saved explicitly.
+function followTitle() { if (!mealChosen) $('meal').checked = isMealTitle($('title').value); }
+$('title').addEventListener('input', followTitle);
+$('meal').addEventListener('change', () => { mealChosen = true; });
 function setDuration(minutes) {
   $('duration').value = [0,5,10,15,30,60].includes(minutes) ? String(minutes) : 'custom';
   $('hours').value = Math.floor(minutes/60);
@@ -221,6 +353,7 @@ $('favoriteChoices').onchange = async event => {
     return;
   }
   $('title').value = task.title;
+  followTitle();
   $('title').setCustomValidity('');
   $('minutes').setCustomValidity('');
   $('time').value = task.time;
@@ -239,6 +372,8 @@ function openEditor(t, origin, day = selected){
   setDuration(t?.duration || 0);
   $('priority').checked = Boolean(t?.priorities?.includes(origin));
   $('favorite').checked = Boolean(t?.favorite);
+  $('meal').checked = t ? tracksMeals(t) : false;
+  mealChosen = t?.meal !== undefined;
   managingFavorites = false;
   renderFavorites();
   const r=t?.rule;$('repeat').value=r?(r.every===1?r.unit:'custom'):'once';
@@ -258,7 +393,7 @@ function readForm(){
   if(!title){$('title').setCustomValidity('Gib einen Titel ein.');$('title').reportValidity();return;}
   const duration=$('duration').value==='custom'?Number($('hours').value)*60+Number($('minutes').value):Number($('duration').value);
   if($('duration').value==='custom'&&!duration){$('minutes').setCustomValidity('Gib mindestens eine Minute an.');$('minutes').reportValidity();return;}
-  return {id:editing?.id||crypto.randomUUID(),title,start,time:$('time').value,duration,favorite:$('favorite').checked || (editing?.favorite === undefined ? undefined : false),reminder:Number($('reminder').value),rule:unit==='once'?null:{unit,every:custom?Number($('interval').value):1,days:unit==='week'?[...chosenDays].sort():[]}};
+  return {id:editing?.id||crypto.randomUUID(),title,start,time:$('time').value,duration,favorite:$('favorite').checked || (editing?.favorite === undefined ? undefined : false),reminder:Number($('reminder').value),meal:$('meal').checked===isMealTitle(title)&&editing?.meal===undefined?undefined:$('meal').checked,rule:unit==='once'?null:{unit,every:custom?Number($('interval').value):1,days:unit==='week'?[...chosenDays].sort():[]}};
 }
 $('form').addEventListener('input',()=>{for(const id of ['title','minutes'])$(id).setCustomValidity('');});
 $('editor').addEventListener('close',()=>{for(const id of ['title','minutes'])$(id).setCustomValidity('');});
