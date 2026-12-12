@@ -118,8 +118,10 @@ function render(){
       li.classList.add('has-meal');
       const body = el('div','taskbody'), food = t.meals?.[origin] || [];
       const line = el('button','mealline'+(food.length ? '' : ' empty'));
+      const icon = el('span','mealicon');
+      icon.innerHTML = forkIcon;
+      text.insertBefore(icon, text.children[1] || null);
       if (food.length) {
-        line.innerHTML = forkIcon;
         line.append(el('span','',food.map(item => item.name).join(' · ')));
         line.setAttribute('aria-label','Gegessen: '+food.map(item => item.name).join(', ')+' – bearbeiten');
       } else {
