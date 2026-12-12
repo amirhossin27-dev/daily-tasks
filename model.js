@@ -44,11 +44,25 @@ function redateOneOff(task, to) {
   return result;
 }
 
+const hasMeals = task => Object.values(task.meals || {}).some(items => items.length);
+
+// A deleted task stays as a hidden template while it is a favorite or holds eaten food,
+// so suggestions and "Zuletzt gegessen" keep working.
 export function deleteTask(task) {
   if (!task || task.templateOnly) return undefined;
-  if (!task.favorite) return null;
-  const {id, title, time, duration} = task;
-  return {id, title, time, duration, favorite:true, templateOnly:true, done:[], reminder:-1};
+  if (!task.favorite && !hasMeals(task)) return null;
+  const {id, title, time, duration, meal} = task;
+  const template = {id, title, time, duration, favorite:Boolean(task.favorite), templateOnly:true, done:[], reminder:-1};
+  if (meal !== undefined) template.meal = meal;
+  if (hasMeals(task)) template.meals = task.meals;
+  return template;
+}
+
+// Removing a favorite keeps a template that still holds eaten food.
+export function unfavorite(task) {
+  if (!task?.favorite) return undefined;
+  if (!task.templateOnly) return {...task, favorite:false};
+  return hasMeals(task) ? {...task, favorite:false} : null;
 }
 
 export function deleteOccurrence(task, origin, day) {
@@ -143,8 +157,13 @@ export function saveEditorTask(original, draft, current, origin, day, priority) 
   return saved;
 }
 // Meals: a task tracks food when its switch is on, or by default when its title names a meal.
-const mealWords = /(^|[^\p{L}])(frühstück|brunch|mittagessen|mittag|abendessen|abendbrot|snack|zwischenmahlzeit)([^\p{L}]|$)/iu;
-export const isMealTitle = title => mealWords.test(title || '');
+// "Mittag" alone counts only as the whole title, and preparing food is not eating it.
+const mealWords = /(^|[^\p{L}])(frühstück|brunch|mittagessen|abendessen|abendbrot|snack|zwischenmahlzeit|breakfast|lunch|dinner)([^\p{L}]|$)/iu;
+const cookingWords = /(^|[^\p{L}])(kochen|zubereiten|vorbereiten|einkaufen|backen)([^\p{L}]|$)/iu;
+export const isMealTitle = (title = '') => {
+  const text = title.trim();
+  return (mealWords.test(text) || /^mittag$/iu.test(text)) && !cookingWords.test(text);
+};
 export const tracksMeals = task => task.meal ?? isMealTitle(task.title);
 export const sameFood = (a, b) => a.trim().toLocaleLowerCase('de') === b.trim().toLocaleLowerCase('de');
 
@@ -182,11 +201,9 @@ export function foodHistory(tasks) {
       for (const item of items) {
         const id = item.name.trim().toLocaleLowerCase('de');
         const known = foods.get(id);
-        if (!known) foods.set(id, {...item, last:day, count:1});
-        else {
-          known.count++;
-          if (day >= known.last) Object.assign(known, item, {last:day});
-        }
+        // The latest entry decides name, amount and calories, even when it left them out.
+        if (!known || day >= known.last) foods.set(id, {...item, last:day, count:(known?.count || 0) + 1});
+        else known.count++;
       }
     }
   }
@@ -231,4 +248,20 @@ export function calendarFile(t) {
   }
   lines.push('END:VCALENDAR');
   return lines.map(fold).join('\r\n')+'\r\n';
+}
+
+// Backups are plain JSON with every stored row, including hidden templates.
+export function backupFile(tasks, now = new Date()) {
+  return JSON.stringify({app:'tagesliste', version:1, exported:now.toISOString(), tasks}, null, 1);
+}
+const validRow = t => t && typeof t === 'object' && typeof t.id === 'string' && t.id &&
+  typeof t.title === 'string' && /^\d{2}:\d{2}$/.test(t.time) && Array.isArray(t.done) &&
+  (t.templateOnly || /^\d{4}-\d{2}-\d{2}$/.test(t.start));
+export function parseBackup(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error('Die Datei ist keine Sicherung der Tagesliste.'); }
+  if (data?.app !== 'tagesliste' || !Array.isArray(data.tasks)) throw new Error('Die Datei ist keine Sicherung der Tagesliste.');
+  if (data.version > 1) throw new Error('Diese Sicherung stammt aus einer neueren Version der Tagesliste.');
+  if (!data.tasks.every(validRow)) throw new Error('Die Sicherung ist beschädigt und wurde nicht übernommen.');
+  return data.tasks;
 }

@@ -24,3 +24,11 @@ export async function update(id,change) {
     tx.oncomplete=()=>resolve(next); tx.onabort=()=>reject(tx.error);
   });
 }
+export async function putAll(rows) {
+  const db=await connection;
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('tasks','readwrite'), store=tx.objectStore('tasks');
+    for(const row of rows) store.put(row);
+    tx.oncomplete=()=>resolve(rows.length); tx.onabort=()=>reject(tx.error);
+  });
+}

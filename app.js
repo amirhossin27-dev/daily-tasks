@@ -1,6 +1,6 @@
 import {setupSwipe} from './swipe.js?v=10';
-import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,editorOccurrence,saveEditorTask,deleteTask,deleteOccurrence,durationLabel,calendarFile,isMealTitle,tracksMeals,setMeal,previousMeal,foodHistory,sameFood} from './model.js?v=11';
-import {all,update} from './store.js?v=5';
+import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,editorOccurrence,saveEditorTask,deleteTask,deleteOccurrence,unfavorite,durationLabel,calendarFile,isMealTitle,tracksMeals,setMeal,previousMeal,foodHistory,sameFood,backupFile,parseBackup} from './model.js?v=12';
+import {all,update,putAll} from './store.js?v=6';
 
 const $=id=>document.getElementById(id);
 const el=(tag,cls,content)=>{const n=document.createElement(tag); if(cls)n.className=cls; if(content!==undefined)n.textContent=content; return n;};
@@ -47,11 +47,30 @@ async function postpone(task, origin, from, inEditor = false) {
 }
 function error(){alert('Die Aufgaben konnten nicht lokal geladen oder gespeichert werden. Prüfe den verfügbaren Gerätespeicher.');}
 async function refresh(){const version=++rev; const rows=await all(); if(rev===version){tasks=rows; render(); if ($('editor').open && !editing) renderFavorites();}}
+let persistenceRequested = false;
+// Ask the browser not to evict the local data once the person has saved something.
+function requestPersistence() {
+  if (persistenceRequested || !navigator.storage?.persist) return;
+  persistenceRequested = true;
+  navigator.storage.persisted().then(done => done || navigator.storage.persist()).catch(() => {});
+}
 async function write(id,fn){
   const result = await update(id,fn);
-  if (result !== undefined) channel?.postMessage('changed');
+  if (result !== undefined) { channel?.postMessage('changed'); requestPersistence(); }
   await refresh();
   return result;
+}
+// Restore the row as it was, unless it changed again in the meantime.
+async function undoChange(id, before, after, message) {
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const undone = await write(id, current => same(current, after) ? (before ?? null) : undefined);
+  toast(undone !== undefined ? message : 'Der Termin wurde inzwischen geändert.');
+}
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = el('a'); link.href = url; link.download = name;
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 channel?.addEventListener('message',()=>refresh().catch(error));
 window.addEventListener('focus',()=>refresh().catch(error));
@@ -150,7 +169,7 @@ function render(){
   if (previousRow) (nextFocus || list.querySelector('.check') || $('add')).focus({preventScroll:true});
 }
 const forkIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 3v8m-3-8v5a3 3 0 0 0 6 0V3M7 11v10M17 21V3c-2.5 1-4 4-4 8h4"/></svg>';
-let mealTask, mealOrigin, mealDay, mealItems = [];
+let mealTask, mealOrigin, mealDay, mealItems = [], mealSnapshot = '[]';
 const knownFoods = () => foodHistory(tasks);
 function foodFor(name) {
   const known = knownFoods().find(item => sameFood(item.name, name));
@@ -180,6 +199,7 @@ function openMeal(task, origin, day) {
       renderMeal();
     };
   }
+  mealSnapshot = JSON.stringify(mealItems);
   renderMeal();
   $('mealSheet').showModal();
   $('mealSheet').scrollTop = 0;
@@ -242,19 +262,26 @@ $('addFood').onclick = () => { takeFood(); $('food').focus(); };
 $('food').addEventListener('keydown', event => {
   if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); takeFood(); }
 });
+const mealChanged = () => JSON.stringify(mealItems) !== mealSnapshot || Boolean($('food').value.trim());
+const discardMeal = () => !mealChanged() || confirm('Ungespeicherte Eingaben verwerfen?');
+$('mealSheet').addEventListener('cancel', event => { if (!discardMeal()) event.preventDefault(); });
 $('mealForm').onsubmit = async event => {
   event.preventDefault();
   takeFood();
   const button = event.submitter; if (button) button.disabled = true;
   try {
     const task = mealTask, origin = mealOrigin, day = mealDay, items = mealItems.map(item => ({...item}));
-    const saved = await write(task.id, current => setMeal(current, origin, day, items));
+    let before;
+    const saved = await write(task.id, current => { before = current; return setMeal(current, origin, day, items); });
     if (!saved) { alert('Dieser Termin wurde inzwischen geändert. Öffne ihn erneut.'); return; }
     $('mealSheet').close();
-    toast(items.length ? 'Essen gespeichert' : 'Essen entfernt');
+    const hadFood = Boolean(before?.meals?.[origin]?.length);
+    if (items.length) toast('Essen gespeichert');
+    else if (hadFood) toast('Essen entfernt', () => undoChange(task.id, before, saved, 'Essen wiederhergestellt'));
   } catch { error(); } finally { if (button) button.disabled = false; }
 };
 $('editTask').onclick = () => {
+  if (!discardMeal()) return;
   const task = tasks.find(item => item.id === mealTask.id);
   $('mealSheet').close();
   if (task && occurrencesOn(task, mealDay).includes(mealOrigin)) openEditor(task, mealOrigin, mealDay);
@@ -274,6 +301,7 @@ function moveMonth(n){const d=date(monthStart);d.setMonth(d.getMonth()+n);monthS
 $('monthPrev').onclick=()=>moveMonth(-1);$('monthNext').onclick=()=>moveMonth(1);
 $('today').onclick=()=>{selectDay(nowKey());$('calendar').close();};
 for(const b of document.querySelectorAll('.close')) b.onclick=()=>b.closest('dialog').close();
+$('mealSheet').querySelector('.close').onclick = () => { if (discardMeal()) $('mealSheet').close(); };
 function mode(){return $('repeat').value==='custom'?$('unit').value:$('repeat').value;}
 function options(){
   const custom=$('repeat').value==='custom', unit=mode();
@@ -347,15 +375,13 @@ $('favoriteChoices').onchange = async event => {
   if (managingFavorites) {
     if (!confirm('„'+label+'“ aus den Favoriten entfernen?')) return;
     try {
-      await write(task.id, current => {
-        if (!current?.favorite) return undefined;
-        return current.templateOnly ? null : {...current, favorite:false};
-      });
+      await write(task.id, unfavorite);
     } catch { error(); }
     return;
   }
   $('title').value = task.title;
-  followTitle();
+  mealChosen = task.meal !== undefined;
+  $('meal').checked = tracksMeals(task);
   $('title').setCustomValidity('');
   $('minutes').setCustomValidity('');
   $('time').value = task.time;
@@ -395,7 +421,7 @@ function readForm(){
   if(!title){$('title').setCustomValidity('Gib einen Titel ein.');$('title').reportValidity();return;}
   const duration=$('duration').value==='custom'?Number($('hours').value)*60+Number($('minutes').value):Number($('duration').value);
   if($('duration').value==='custom'&&!duration){$('minutes').setCustomValidity('Gib mindestens eine Minute an.');$('minutes').reportValidity();return;}
-  return {id:editing?.id||crypto.randomUUID(),title,start,time:$('time').value,duration,favorite:$('favorite').checked || (editing?.favorite === undefined ? undefined : false),reminder:Number($('reminder').value),meal:$('meal').checked===isMealTitle(title)&&editing?.meal===undefined?undefined:$('meal').checked,rule:unit==='once'?null:{unit,every:custom?Number($('interval').value):1,days:unit==='week'?[...chosenDays].sort():[]}};
+  return {id:editing?.id||crypto.randomUUID(),title,start,time:$('time').value,duration,favorite:$('favorite').checked || (editing?.favorite === undefined ? undefined : false),reminder:Number($('reminder').value),meal:mealChosen ? $('meal').checked : undefined,rule:unit==='once'?null:{unit,every:custom?Number($('interval').value):1,days:unit==='week'?[...chosenDays].sort():[]}};
 }
 $('form').addEventListener('input',()=>{for(const id of ['title','minutes'])$(id).setCustomValidity('');});
 $('editor').addEventListener('close',()=>{for(const id of ['title','minutes'])$(id).setCustomValidity('');});
@@ -431,8 +457,10 @@ function askDelete(task, origin, day, entireSeries = false) {
   const source = !entireSeries && origin !== day
     ? ' · verschoben vom '+format(origin,{day:'numeric', month:'numeric', year:'numeric'}) : '';
   $('deleteDetails').textContent = task.title+' · '+targetLabel(day)+' · '+task.time+source;
-  $('deleteScope').textContent = entireSeries ? 'Alle Termine dieser Serie werden gelöscht.'
-    : task.rule ? 'Die übrigen Termine der Serie bleiben erhalten.' : '';
+  const keepsFood = (entireSeries || !task.rule) && Object.values(task.meals || {}).some(items => items.length);
+  $('deleteScope').textContent = [entireSeries ? 'Alle Termine dieser Serie werden gelöscht.'
+    : task.rule ? 'Die übrigen Termine der Serie bleiben erhalten.' : '',
+    keepsFood ? 'Eingetragenes Essen bleibt für Vorschläge erhalten.' : ''].filter(Boolean).join(' ');
   $('confirmDelete').textContent = entireSeries ? 'Serie löschen' : 'Termin löschen';
   $('deletion').showModal();
 }
@@ -446,23 +474,59 @@ $('confirmDelete').onclick = async () => {
   const button = $('confirmDelete');
   button.disabled = true;
   try {
+    let before;
     const result = await write(task.id, current => {
       if (!current || current.title !== task.title || current.time !== task.time ||
           Boolean(current.rule) !== Boolean(task.rule) || !occurrencesOn(current, day).includes(origin)) return undefined;
+      before = current;
       return entireSeries ? deleteTask(current) : deleteOccurrence(current, origin, day);
     });
     $('deletion').close();
     if (result === undefined) { alert('Dieser Termin wurde inzwischen geändert. Öffne ihn erneut.'); return; }
     if ($('editor').open) $('editor').close();
-    toast(entireSeries ? 'Serie gelöscht' : 'Termin gelöscht');
+    toast(entireSeries ? 'Serie gelöscht' : 'Termin gelöscht',
+      () => undoChange(task.id, before, result, 'Löschen rückgängig gemacht'));
   } catch { error(); } finally { button.disabled = false; }
 };
 $('export').onclick=()=>{
   if(!$('form').reportValidity())return;
   const task=readForm();if(!task)return;
-  const url=URL.createObjectURL(new Blob([calendarFile({...editing, ...task})],{type:'text/calendar;charset=utf-8'}));
-  const link=el('a');link.href=url;link.download='Tagesliste-'+task.start+'.ics';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  download(new Blob([calendarFile({...editing, ...task})],{type:'text/calendar;charset=utf-8'}), 'Tagesliste-'+task.start+'.ics');
 };
+const backupKey = 'daily-tasks:lastBackup';
+function renderBackupInfo() {
+  const last = localStorage.getItem(backupKey);
+  $('backupInfo').textContent = last ? 'Zuletzt gesichert am '+format(last,{day:'numeric', month:'numeric', year:'numeric'}) : 'Noch nicht gesichert';
+}
+$('exportData').onclick = async () => {
+  try {
+    download(new Blob([backupFile(await all())],{type:'application/json'}), 'Tagesliste-Sicherung-'+nowKey()+'.json');
+    localStorage.setItem(backupKey, nowKey());
+    renderBackupInfo();
+  } catch { error(); }
+};
+$('importData').onclick = () => $('importFile').click();
+$('importFile').onchange = async () => {
+  const file = $('importFile').files[0];
+  $('importFile').value = '';
+  if (!file) return;
+  let rows;
+  try { rows = parseBackup(await file.text()); } catch (problem) { alert(problem.message); return; }
+  const stored = new Set(tasks.map(task => task.id));
+  const replaced = rows.filter(row => stored.has(row.id)).length;
+  const question = rows.length+(rows.length === 1 ? ' Eintrag' : ' Einträge')+' aus der Sicherung übernehmen?'
+    + (replaced ? ' '+replaced+' vorhandene '+(replaced === 1 ? 'Aufgabe wird' : 'Aufgaben werden')+' durch den Stand der Sicherung ersetzt.' : '')
+    + ' Alle anderen Aufgaben bleiben erhalten.';
+  if (!confirm(question)) return;
+  try {
+    await putAll(rows);
+    channel?.postMessage('changed');
+    requestPersistence();
+    await refresh();
+    toast('Sicherung übernommen');
+  } catch { error(); }
+};
+renderBackupInfo();
 let lastReminder=Date.now()-1000;
 function tick(){
   const today=nowKey(), now=Date.now();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calendarFile, editorOccurrence, firstOccurrence, mergeTask, occurs, occurrencesOn, moveOccurrence, shift, saveEditorTask, deleteOccurrence, deleteTask, isMealTitle, tracksMeals, setMeal, previousMeal, foodHistory} from '../model.js';
+import {calendarFile, editorOccurrence, firstOccurrence, mergeTask, occurs, occurrencesOn, moveOccurrence, shift, saveEditorTask, deleteOccurrence, deleteTask, isMealTitle, tracksMeals, setMeal, previousMeal, foodHistory, unfavorite, backupFile, parseBackup} from '../model.js';
 
 const task = {
   id: 'existing', title: 'Lesen', start: '2026-12-10', time: '18:30',
@@ -158,4 +158,49 @@ test('food history lists the most recent foods first with their latest details',
   assert.deepEqual(foodHistory(tasks), [
     {name: 'kaffee', amount: '2 Tassen', kcal: 10}, {name: 'Brot'}, {name: 'Apfel'}
   ]);
+});
+
+test('deleting a task keeps its eaten food as a hidden template for suggestions', () => {
+  const breakfast = {...task, title:'Frühstück', meal:true, rule:{unit:'day', every:1, days:[]},
+    meals:{'2026-12-10':[{name:'Müsli', kcal:350}]}};
+  const kept = deleteTask(breakfast);
+  assert.equal(kept.templateOnly, true);
+  assert.equal(kept.favorite, false);
+  assert.equal(kept.meal, true);
+  assert.deepEqual(kept.meals, breakfast.meals);
+  assert.deepEqual(occurrencesOn(kept, '2026-12-10'), []);
+  assert.deepEqual(foodHistory([kept]).map(item => item.name), ['Müsli']);
+  assert.equal(deleteTask({...breakfast, meals:{'2026-12-10':[]}}), null);
+  assert.equal(deleteTask({...breakfast, meals:{}, favorite:true}).meals, undefined);
+});
+
+test('removing a favorite keeps a template only while it holds eaten food', () => {
+  const template = deleteTask({...task, favorite:true});
+  assert.equal(unfavorite(template), null);
+  const withFood = {...template, meals:{'2026-12-10':[{name:'Tee'}]}};
+  assert.deepEqual(unfavorite(withFood), {...withFood, favorite:false});
+  assert.deepEqual(unfavorite({...task, favorite:true}), {...task, favorite:false});
+  assert.equal(unfavorite(task), undefined);
+});
+
+test('food suggestions follow the latest entry, even when details were removed', () => {
+  const history = foodHistory([{...task, meals:{
+    '2026-12-02':[{name:'müsli'}],
+    '2026-12-01':[{name:'Müsli', amount:'1 Schale', kcal:400}],
+  }}]);
+  assert.deepEqual(history, [{name:'müsli'}]);
+});
+
+test('meal detection ignores preparing food and a bare "Mittag" inside other titles', () => {
+  for (const title of ['Frühstück', 'Mittag', 'Snack am Nachmittag', 'Lunch mit Tom']) assert.equal(isMealTitle(title), true, title);
+  for (const title of ['Mittag: Arzt anrufen', 'Abendessen kochen', 'Mittagspause', 'Snackbar', '']) assert.equal(isMealTitle(title), false, title);
+});
+
+test('a backup restores every row and rejects foreign or damaged files', () => {
+  const rows = [task, deleteTask({...task, id:'fav', favorite:true})];
+  assert.deepEqual(parseBackup(backupFile(rows, new Date('2026-12-12T08:00:00Z'))), rows);
+  assert.throws(() => parseBackup('kein json'), /keine Sicherung/);
+  assert.throws(() => parseBackup(JSON.stringify([task])), /keine Sicherung/);
+  assert.throws(() => parseBackup(JSON.stringify({app:'tagesliste', version:2, tasks:[]})), /neueren Version/);
+  assert.throws(() => parseBackup(JSON.stringify({app:'tagesliste', version:1, tasks:[{...task, start:'morgen'}]})), /beschädigt/);
 });
