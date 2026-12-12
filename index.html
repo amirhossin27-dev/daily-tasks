@@ -12,8 +12,8 @@
 <link rel="icon" type="image/x-icon" href="./favicon.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./checklist-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="./checklist-16.png">
-<link rel="stylesheet" href="./style.css?v=12">
-<script type="module" src="./app.js?v=12"></script>
+<link rel="stylesheet" href="./style.css?v=13">
+<script type="module" src="./app.js?v=13"></script>
 </head>
 <body>
 <main>
@@ -22,6 +22,7 @@
 </header>
 <section aria-label="Aufgaben"><div id="progressLabel" aria-live="polite"></div><progress id="progress" max="1" value="0" aria-labelledby="progressLabel"></progress>
 <ul id="list"></ul><div id="empty" hidden><span class="emptycheck" aria-hidden="true">✓</span><h2>Ein freier Tag</h2><p>Hier ist Platz für deine erste Aufgabe.</p></div></section>
+<div class="backup"><div class="backupactions"><button type="button" id="exportData">Daten sichern</button><span aria-hidden="true">·</span><button type="button" id="importData">Wiederherstellen</button></div><p id="backupInfo" class="hint"></p><input type="file" id="importFile" accept="application/json,.json" hidden></div>
 </main>
 <dialog id="calendar" aria-labelledby="calendarTitle"><div class="sheet"><div class="sheethead"><h2 id="calendarTitle">Tag auswählen</h2><button class="close" aria-label="Kalender schließen">×</button></div><div class="monthnav"><button class="arrow" id="monthPrev" aria-label="Vorheriger Monat">‹</button><strong id="month"></strong><button class="arrow" id="monthNext" aria-label="Nächster Monat">›</button></div><div class="grid weekdays" aria-hidden="true"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div><div class="grid" id="days"></div><button id="today" class="secondary wide">Zu heute</button></div></dialog>
 <dialog id="editor" aria-labelledby="editorTitle"><form class="sheet" id="form"><div class="sheethead"><h2 id="editorTitle">Neue Aufgabe</h2><button type="button" class="close" aria-label="Abbrechen">×</button></div>
