@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calendarFile, editorOccurrence, firstOccurrence, mergeTask, occurs, occurrencesOn, moveOccurrence, shift, saveEditorTask, deleteOccurrence, deleteTask} from '../model.js';
+import {calendarFile, editorOccurrence, firstOccurrence, mergeTask, occurs, occurrencesOn, moveOccurrence, shift, saveEditorTask, deleteOccurrence, deleteTask, isMealTitle, tracksMeals, setMeal, previousMeal, foodHistory} from '../model.js';
 
 const task = {
   id: 'existing', title: 'Lesen', start: '2026-12-10', time: '18:30',
@@ -117,4 +117,45 @@ test('visible fallback compares moved dates with the next regular date across sh
   monthly.moves['2027-03-31'] = '2027-04-01';
   assert.equal(editorOccurrence(monthly),'2027-03-31');
   assert.deepEqual(occurrencesOn(monthly,'2027-04-01'),['2027-03-31']);
+});
+
+test('meal titles enable food tracking unless the switch says otherwise', () => {
+  for (const title of ['Frühstück', 'Mittagessen 🍝', 'Abendessen mit Lea', 'snack']) assert.equal(isMealTitle(title), true, title);
+  for (const title of ['Lesen', 'Frühstücksfernsehen', 'Essen kochen']) assert.equal(isMealTitle(title), false, title);
+  assert.equal(tracksMeals({title: 'Frühstück'}), true);
+  assert.equal(tracksMeals({title: 'Frühstück', meal: false}), false);
+  assert.equal(tracksMeals({title: 'Proteinshake', meal: true}), true);
+});
+
+test('food is stored per occurrence, trimmed and without duplicates', () => {
+  const breakfast = {...task, title: 'Frühstück', rule: {unit: 'day', every: 1, days: []}};
+  const saved = setMeal(breakfast, '2026-12-11', '2026-12-11', [
+    {name: ' Haferflocken ', amount: ' 60 g ', kcal: '225'}, {name: 'haferflocken'}, {name: 'Kaffee', kcal: ''}, {name: '  '}
+  ]);
+  assert.deepEqual(saved.meals, {'2026-12-11': [{name: 'Haferflocken', amount: '60 g', kcal: 225}, {name: 'Kaffee'}]});
+  assert.equal(setMeal(breakfast, '2026-12-09', '2026-12-09', [{name: 'Ei'}]), undefined);
+  assert.deepEqual(setMeal(saved, '2026-12-11', '2026-12-11', []).meals, {});
+  const moved = moveOccurrence(saved, '2026-12-11', '2026-12-11', '2026-12-12');
+  assert.ok(setMeal(moved, '2026-12-11', '2026-12-12', [{name: 'Ei'}]));
+  assert.equal(deleteOccurrence(saved, '2026-12-11', '2026-12-11').meals['2026-12-11'], undefined);
+});
+
+test('a moved one-off meal keeps its food and the previous entry fills "Wie gestern"', () => {
+  const lunch = setMeal({...task, title: 'Mittagessen'}, task.start, task.start, [{name: 'Suppe'}]);
+  assert.deepEqual(moveOccurrence(lunch, task.start, task.start, '2026-12-11').meals, {'2026-12-11': [{name: 'Suppe'}]});
+  const series = {...task, rule: {unit: 'day', every: 1, days: []}, meals: {
+    '2026-12-10': [{name: 'Brot'}], '2026-12-11': [{name: 'Müsli'}], '2026-12-13': [{name: 'Ei'}]}};
+  assert.deepEqual(previousMeal(series, '2026-12-12'), {day: '2026-12-11', items: [{name: 'Müsli'}]});
+  assert.equal(previousMeal(series, '2026-12-10'), null);
+});
+
+test('food history lists the most recent foods first with their latest details', () => {
+  const tasks = [
+    {meals: {'2026-12-10': [{name: 'Kaffee', amount: '1 Tasse'}, {name: 'Brot'}]}},
+    {meals: {'2026-12-11': [{name: 'kaffee', amount: '2 Tassen', kcal: 10}], '2026-12-09': [{name: 'Apfel'}]}},
+    {title: 'ohne Essen'}
+  ];
+  assert.deepEqual(foodHistory(tasks), [
+    {name: 'kaffee', amount: '2 Tassen', kcal: 10}, {name: 'Brot'}, {name: 'Apfel'}
+  ]);
 });

@@ -12,8 +12,8 @@
 <link rel="icon" type="image/x-icon" href="./favicon.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./checklist-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="./checklist-16.png">
-<link rel="stylesheet" href="./style.css?v=9">
-<script type="module" src="./app.js?v=10"></script>
+<link rel="stylesheet" href="./style.css?v=10">
+<script type="module" src="./app.js?v=11"></script>
 </head>
 <body>
 <main>
@@ -39,13 +39,23 @@
 <p id="seriesNote" class="hint" hidden></p></div>
 <div class="group"><label>Erinnerung<select id="reminder"><option value="-1">Aus</option><option value="0">Zur Startzeit</option><option value="5">5 min vorher</option><option value="10">10 min vorher</option><option value="15">15 min vorher</option><option value="30">30 min vorher</option><option value="60">1 h vorher</option></select></label><p class="hint" id="reminderHelp" hidden>Die Tagesliste erinnert dich, solange sie geöffnet ist. Für einen Hinweis bei geschlossener App übernimm die Aufgabe nach dem Speichern in deinen Kalender.</p></div>
 <div class="group"><label>Diesen Termin priorisieren<input type="checkbox" role="switch" id="priority"></label>
-<label>Als Favorit merken<input type="checkbox" role="switch" id="favorite"></label></div>
+<label>Als Favorit merken<input type="checkbox" role="switch" id="favorite"></label>
+<label>Essen erfassen<input type="checkbox" role="switch" id="meal" aria-describedby="mealHelp"></label><p class="hint" id="mealHelp">Bei Frühstück, Mittagessen, Abendessen und Snack automatisch an. Du kannst dann direkt in der Liste eintragen, was du gegessen hast.</p></div>
 <p id="scope" class="hint" hidden>Titel, Zeit und Rhythmus gelten für die Serie. Die Priorität gilt für diesen Termin.</p>
 <button class="primary" type="submit">Aufgabe speichern</button>
 <button type="button" id="postpone" class="secondary wide" hidden></button>
 <button type="button" id="export" class="secondary wide" hidden>In Kalender übernehmen (.ics)</button>
 <button type="button" id="removeOccurrence" class="delete wide" hidden>Diesen Termin löschen</button>
 <button type="button" id="remove" class="delete wide" hidden>Aufgabe löschen</button></form></dialog>
+<dialog id="mealSheet" aria-labelledby="mealTitle"><form class="sheet" id="mealForm"><div class="sheethead"><div><h2 id="mealTitle"></h2><p id="mealWhen" class="hint"></p></div><button type="button" class="close" aria-label="Schließen">×</button></div>
+<div class="mealbox"><div class="fieldlabel" id="eatenLabel">Gegessen</div><ul id="eaten" class="chips" aria-labelledby="eatenLabel"></ul><p id="nothingEaten" class="hint">Noch nichts eingetragen</p>
+<div class="foodentry"><input id="food" maxlength="80" autocomplete="off" enterkeyhint="done" placeholder="Was noch? z. B. Müsli" aria-label="Essen hinzufügen"><button type="button" id="addFood">Hinzufügen</button></div></div>
+<button type="button" id="sameAsBefore" class="samebutton" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/><path d="M12 8v4l3 2"/></svg><span><strong id="sameLabel"></strong><span id="sameItems"></span></span></button>
+<div id="recentBox" hidden><div class="fieldlabel" id="recentLabel">Zuletzt gegessen</div><div id="recent" class="chips" role="group" aria-labelledby="recentLabel"></div></div>
+<div class="group mealdetails"><button type="button" id="toggleDetails" aria-expanded="false" aria-controls="details"><span>Details <span class="soft">Menge, Kalorien</span></span><span class="soft"><span id="kcalTotal"></span> <span aria-hidden="true" id="chevron">⌄</span></span></button>
+<div id="details" hidden><div id="detailRows"></div><p class="hint">Menge und Kalorien werden beim nächsten Mal vorgeschlagen.</p></div></div>
+<button class="primary" type="submit">Speichern</button>
+<button type="button" id="editTask" class="secondary wide">Aufgabe bearbeiten</button></form></dialog>
 <dialog id="deletion" aria-labelledby="deleteHeading" aria-describedby="deleteDetails deleteScope"><div class="sheet">
 <h2 id="deleteHeading">Termin löschen?</h2><p id="deleteDetails"></p><p id="deleteScope" class="hint"></p>
 <div class="decision"><button type="button" id="cancelDelete" autofocus>Abbrechen</button><button type="button" id="confirmDelete">Termin löschen</button></div>
