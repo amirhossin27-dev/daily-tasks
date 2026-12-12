@@ -99,3 +99,12 @@ time.prioritized { color: #ee9484; font-weight: 650; }
 /* Center the time on the whole meal row (title plus food line). */
 .has-meal .task, .has-meal .mealline { padding-right: 58px; }
 .has-meal time { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+
+/* The add button sits beside the weekday, so the list uses the full height. */
+main { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+.titlebar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#add { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: #593b2d; background: var(--sand); }
+#add svg { width: 22px; height: 22px; }
+#status { bottom: calc(24px + env(safe-area-inset-bottom)); }
+.mealicon { flex: none; display: inline-block; width: 14px; height: 14px; margin-left: 6px; color: var(--soft); }
+.mealicon svg { display: block; width: 100%; height: 100%; }
