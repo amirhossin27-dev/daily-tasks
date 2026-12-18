@@ -12,12 +12,12 @@
 <link rel="icon" type="image/x-icon" href="./favicon.ico">
 <link rel="icon" type="image/png" sizes="32x32" href="./checklist-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="./checklist-16.png">
-<link rel="stylesheet" href="./style.css?v=13">
-<script type="module" src="./app.js?v=13"></script>
+<link rel="stylesheet" href="./style.css?v=14">
+<script type="module" src="./app.js?v=14"></script>
 </head>
 <body>
 <main>
-<header><div class="titlebar"><h1 id="heading"></h1><button id="add" aria-label="Aufgabe hinzufügen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+<header><div class="titlebar"><h1 id="heading"></h1><div class="titleactions"><button id="speak" aria-label="Aufgabe sprechen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button><button id="add" aria-label="Aufgabe hinzufügen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div></div>
 <nav aria-label="Kalendertag"><button class="arrow" id="prev" aria-label="Vorheriger Tag">‹</button><button id="dateButton" aria-label="Kalender öffnen"></button><button class="arrow" id="next" aria-label="Nächster Tag">›</button></nav>
 </header>
 <section aria-label="Aufgaben"><div id="progressLabel" aria-live="polite"></div><progress id="progress" max="1" value="0" aria-labelledby="progressLabel"></progress>
@@ -56,6 +56,13 @@
 <div id="details" hidden><div id="detailRows"></div><p class="hint">Menge und Kalorien werden beim nächsten Mal vorgeschlagen.</p></div></div>
 <button class="primary" type="submit">Speichern</button>
 <button type="button" id="editTask" class="secondary wide">Aufgabe bearbeiten</button></form></dialog>
+<dialog id="speech" aria-labelledby="speechTitle"><form class="sheet" id="speechForm"><div class="sheethead"><h2 id="speechTitle">Aufgabe sprechen</h2><button type="button" class="close" aria-label="Schließen">×</button></div>
+<label class="titlefield spokenfield">Was steht an?<textarea id="spoken" rows="2" maxlength="300" enterkeyhint="done" autocomplete="off" placeholder="z. B. Morgen um 8 Zahnarzt" autofocus></textarea></label>
+<p class="hint speakhint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>Tippe auf das Mikrofon der Tastatur und sprich einfach.</span></p>
+<div id="parsed" class="parsed" aria-live="polite" hidden><div class="fieldlabel">Erkannt</div><p id="parsedTitle"></p><ul id="parsedChips" class="chips"></ul></div>
+<button class="primary" type="submit" id="createSpoken">Aufgabe anlegen</button>
+<div class="fieldlabel examplelabel" id="examplesLabel">Beispiele</div><div id="examples" class="examples" role="group" aria-labelledby="examplesLabel"></div>
+</form></dialog>
 <dialog id="deletion" aria-labelledby="deleteHeading" aria-describedby="deleteDetails deleteScope"><div class="sheet">
 <h2 id="deleteHeading">Termin löschen?</h2><p id="deleteDetails"></p><p id="deleteScope" class="hint"></p>
 <div class="decision"><button type="button" id="cancelDelete" autofocus>Abbrechen</button><button type="button" id="confirmDelete">Termin löschen</button></div>

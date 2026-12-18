@@ -1,19 +1,27 @@
-import {setupSwipe} from './swipe.js?v=10';
-import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,editorOccurrence,saveEditorTask,deleteTask,deleteOccurrence,unfavorite,durationLabel,calendarFile,isMealTitle,tracksMeals,setMeal,previousMeal,foodHistory,sameFood,backupFile,parseBackup} from './model.js?v=12';
+import {setupSwipe} from './swipe.js?v=11';
+import {setupReorder} from './reorder.js?v=1';
+import {parseSpoken, ruleLabel} from './speech.js?v=1';
+import {key,date,shift,weekday,dayNames,occurrencesOn,moveOccurrence,editorOccurrence,saveEditorTask,deleteTask,deleteOccurrence,unfavorite,durationLabel,calendarFile,isMealTitle,tracksMeals,setMeal,previousMeal,foodHistory,sameFood,backupFile,parseBackup,timeOf,retimeOccurrence,firstOccurrence} from './model.js?v=13';
 import {all,update,putAll} from './store.js?v=6';
 
 const $=id=>document.getElementById(id);
 const el=(tag,cls,content)=>{const n=document.createElement(tag); if(cls)n.className=cls; if(content!==undefined)n.textContent=content; return n;};
 const format=(k,options)=>date(k).toLocaleDateString('de-DE',options);
 const nowKey=()=>key(new Date());
-let selected=nowKey(), observedToday=selected, monthStart, tasks=[], editing=null, chosenDays=new Set(), explicitDays=false, rev=0, toastTimer;
+let selected=nowKey(), observedToday=selected, monthStart, tasks=[], editing=null, chosenDays=new Set(), explicitDays=false, rev=0, toastTimer, flash=null;
 const channel='BroadcastChannel' in window ? new BroadcastChannel('daily-tasks:updates') : null;
 const closeSwipe = setupSwipe($('list'));
+const cancelReorder = setupReorder($('list'), (row, time) => retime(row.dataset.taskId, row.dataset.origin, selected, time).catch(error));
 let editorOrigin, editorDay, originalFields;
-function toast(message, undo) {
+function toast(message, undo, extra) {
   clearTimeout(toastTimer);
   const status = $('status');
   status.replaceChildren(el('span','',message));
+  if (extra) {
+    const button = el('button','',extra.label);
+    button.onclick = () => { clearTimeout(toastTimer); status.hidden = true; extra.action(); };
+    status.append(button);
+  }
   if (undo) {
     const button = el('button','','Rückgängig');
     button.onclick = async () => {
@@ -44,6 +52,15 @@ async function postpone(task, origin, from, inEditor = false) {
     });
     toast(undone ? 'Verschieben rückgängig gemacht' : 'Der Termin wurde inzwischen geändert.');
   });
+}
+// A dropped row keeps its place by taking the time between its new neighbors.
+async function retime(id, origin, day, time) {
+  let before;
+  flash = {id, origin};
+  const saved = await write(id, current => { before = current; return retimeOccurrence(current, origin, day, time); });
+  flash = null;
+  if (!saved) { alert('Dieser Termin wurde inzwischen geändert. Öffne ihn erneut.'); return; }
+  toast(saved.title+' auf '+time+' verschoben', () => undoChange(id, before, saved, 'Uhrzeit zurückgesetzt'));
 }
 function error(){alert('Die Aufgaben konnten nicht lokal geladen oder gespeichert werden. Prüfe den verfügbaren Gerätespeicher.');}
 async function refresh(){const version=++rev; const rows=await all(); if(rev===version){tasks=rows; render(); if ($('editor').open && !editing) renderFavorites();}}
@@ -85,9 +102,10 @@ function render(){
   $('dateButton').setAttribute('aria-label',weekdayName+', '+calendarDate+' – Kalender öffnen');
   const day = selected;
   const visible = tasks.flatMap(task => occurrencesOn(task, day).map(origin => ({task, origin})))
-    .sort((a,b) => a.task.time.localeCompare(b.task.time) || a.task.title.localeCompare(b.task.title,'de'));
+    .sort((a,b) => timeOf(a.task,a.origin).localeCompare(timeOf(b.task,b.origin)) || a.task.title.localeCompare(b.task.title,'de'));
   const finished = visible.filter(({task, origin}) => task.done.includes(origin)).length;
   closeSwipe();
+  cancelReorder();
   $('progressLabel').textContent=finished+' von '+visible.length+' erledigt';
   $('progress').max=visible.length||1; $('progress').value=finished;
   $('empty').hidden=visible.length>0;
@@ -114,8 +132,10 @@ function render(){
       bell.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 17h14c-2-2-2-4-2-7a5 5 0 0 0-10 0c0 3 0 5-2 7ZM10 20c1 1 3 1 4 0"/></svg>';text.append(bell);
     }
     const prioritized = t.priorities?.includes(origin);
-    const clock=el('time',prioritized ? 'prioritized' : '',t.time); clock.dateTime=t.time;
-    if (prioritized) clock.setAttribute('aria-label', t.time+' Uhr, priorisiert');
+    const time = timeOf(t, origin);
+    const clock=el('time',prioritized ? 'prioritized' : '',time); clock.dateTime=time;
+    if (prioritized) clock.setAttribute('aria-label', time+' Uhr, priorisiert');
+    if (flash?.id === t.id && flash.origin === origin) li.classList.add('flash');
     li.dataset.taskId = t.id;
     li.dataset.origin = origin;
     if (previousRow?.dataset.taskId === t.id && previousRow.dataset.origin === origin) {
@@ -185,7 +205,7 @@ function openMeal(task, origin, day) {
   mealTask = task; mealOrigin = origin; mealDay = day;
   mealItems = (task.meals?.[origin] || []).map(item => ({...item, amount: item.amount ?? '', kcal: item.kcal ?? ''}));
   $('mealTitle').textContent = task.title;
-  $('mealWhen').textContent = format(day,{weekday:'long'})+' · '+task.time;
+  $('mealWhen').textContent = format(day,{weekday:'long'})+' · '+timeOf(task, origin);
   $('food').value = '';
   $('details').hidden = true;
   $('toggleDetails').setAttribute('aria-expanded','false');
@@ -416,6 +436,62 @@ function openEditor(t, origin, day = selected){
   options(); originalFields = formFields(); $('editor').showModal();$('editor').scrollTop=0;
 }
 $('add').onclick=()=>openEditor(null);
+// Speaking a task: iOS dictation fills the field, the sentence is read on the device.
+const spokenExamples = ['Morgen um 8 Zahnarzt eine Stunde', 'Jeden Montag 18 Uhr Sport', 'In 30 Minuten Wäsche aufhängen', 'Heute Abend um 7 Mama anrufen'];
+function spokenDay(k) {
+  const today = nowKey();
+  const relative = k === today ? 'Heute' : k === shift(today,1) ? 'Morgen' : k === shift(today,2) ? 'Übermorgen' : '';
+  return [relative, format(k,{weekday:'short', day:'numeric', month:'short'})].filter(Boolean).join(' · ');
+}
+function renderSpoken() {
+  const text = $('spoken').value.trim(), parsed = parseSpoken(text);
+  $('parsed').hidden = !text;
+  $('parsedTitle').textContent = parsed.title || 'Noch kein Titel erkannt';
+  $('parsedTitle').classList.toggle('missing', !parsed.title);
+  const chips = [spokenDay(parsed.start), parsed.guessed ? parsed.time+' · vorgeschlagen' : parsed.time+' Uhr',
+    parsed.duration ? durationLabel(parsed.duration) : '', ruleLabel(parsed.rule)].filter(Boolean);
+  $('parsedChips').replaceChildren(...chips.map(chip => el('li','',chip)));
+  $('createSpoken').disabled = !parsed.title;
+  return parsed;
+}
+$('examples').replaceChildren(...spokenExamples.map(example => {
+  const button = el('button','',example);
+  button.type = 'button';
+  button.onclick = () => { $('spoken').value = example; renderSpoken(); };
+  return button;
+}));
+$('speak').onclick = () => {
+  closeSwipe();
+  $('spoken').value = '';
+  renderSpoken();
+  $('speech').showModal();
+  // Focus inside the tap so the iPhone keyboard with its dictation key opens right away.
+  $('spoken').focus();
+};
+$('spoken').addEventListener('input', renderSpoken);
+$('spoken').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('speechForm').requestSubmit(); }
+});
+$('speechForm').onsubmit = async event => {
+  event.preventDefault();
+  const parsed = renderSpoken();
+  if (!parsed.title) { $('spoken').focus(); return; }
+  const task = {id:crypto.randomUUID(), title:parsed.title, start:parsed.start, time:parsed.time, duration:parsed.duration,
+    reminder:-1, rule:parsed.rule, done:[]};
+  const day = firstOccurrence(task);
+  try {
+    flash = {id:task.id, origin:day};
+    const saved = await write(task.id, current => current ? undefined : task);
+    $('speech').close();
+    selectDay(day);
+    flash = null;
+    if (!saved) return;
+    toast(task.title+' angelegt', () => undoChange(task.id, null, saved, 'Anlegen rückgängig gemacht'), {label:'Bearbeiten', action:() => {
+      const current = tasks.find(item => item.id === task.id);
+      if (current && occurrencesOn(current, day).includes(day)) openEditor(current, day, day);
+    }});
+  } catch { flash = null; error(); }
+};
 function readForm(){
   const title=$('title').value.trim(), start=$('start').value, unit=mode(), custom=$('repeat').value==='custom';
   if(!title){$('title').setCustomValidity('Gib einen Titel ein.');$('title').reportValidity();return;}
@@ -456,7 +532,7 @@ function askDelete(task, origin, day, entireSeries = false) {
   $('deleteHeading').textContent = entireSeries ? 'Gesamte Serie löschen?' : 'Termin löschen?';
   const source = !entireSeries && origin !== day
     ? ' · verschoben vom '+format(origin,{day:'numeric', month:'numeric', year:'numeric'}) : '';
-  $('deleteDetails').textContent = task.title+' · '+targetLabel(day)+' · '+task.time+source;
+  $('deleteDetails').textContent = task.title+' · '+targetLabel(day)+' · '+timeOf(task, origin)+source;
   const keepsFood = (entireSeries || !task.rule) && Object.values(task.meals || {}).some(items => items.length);
   $('deleteScope').textContent = [entireSeries ? 'Alle Termine dieser Serie werden gelöscht.'
     : task.rule ? 'Die übrigen Termine der Serie bleiben erhalten.' : '',
@@ -535,11 +611,10 @@ function tick(){
   const due=[];
   for(const k of [today,shift(today,1)])for(const t of tasks){
     if(t.reminder<0)continue;
-    const at=new Date(k+'T'+t.time+':00').getTime()-60000*t.reminder;
-    if(at>Math.max(lastReminder,now-60000)&&at<=now) {
-      for (const origin of occurrencesOn(t,k)) {
-        if (!t.done.includes(origin)) due.push(t.title+' · '+t.time);
-      }
+    for (const origin of occurrencesOn(t,k)) {
+      const time = timeOf(t, origin);
+      const at=new Date(k+'T'+time+':00').getTime()-60000*t.reminder;
+      if (at>Math.max(lastReminder,now-60000) && at<=now && !t.done.includes(origin)) due.push(t.title+' · '+time);
     }
   }
   lastReminder=now;
