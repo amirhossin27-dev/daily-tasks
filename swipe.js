@@ -51,6 +51,8 @@ export function setupSwipe(list) {
   });
   list.addEventListener('pointermove', event => {
     if (!drag || drag.id !== event.pointerId) return;
+    // A row lifted for reordering moves vertically only.
+    if (list.classList.contains('reordering') && !drag.sliding) { drag = null; return; }
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     if (!drag.sliding) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;

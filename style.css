@@ -115,3 +115,42 @@ time.prioritized { color: #ee9484; font-weight: 650; }
 .backupactions { display: flex; justify-content: center; align-items: center; gap: 4px; color: var(--soft); }
 .backup button { min-height: 44px; padding: 0 8px; color: var(--accent); font-weight: 550; }
 .backup .hint { margin-top: 0; font-size: 13px; }
+
+/* Speaking a task: the microphone sits beside the add button. */
+.titleactions { display: flex; align-items: center; gap: 10px; }
+#speak { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--sand); background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--accent); }
+#speak svg { width: 20px; height: 20px; }
+/* The sheet opens at the top, so the keyboard never covers it. */
+#speech { margin: calc(env(safe-area-inset-top) + 8px) auto auto; border-radius: 23px; }
+@media (min-width: 650px) { #speech { margin: auto; } }
+#speechForm { padding-bottom: 18px; }
+.spokenfield:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.spokenfield textarea { display: block; width: 100%; padding: 5px 0; border: 0; background: transparent; color: var(--text); font-size: 17px; line-height: 1.4; font-family: inherit; resize: none; }
+.spokenfield textarea:focus-visible { outline: none; }
+.spokenfield textarea::placeholder { color: #a8968a; }
+.speakhint { display: flex; align-items: center; gap: 7px; margin: -4px 0 12px; font-size: 13px; }
+.speakhint svg { flex: none; width: 15px; height: 15px; }
+.parsed { background: var(--panel); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+#parsedTitle { font-size: 19px; font-weight: 650; letter-spacing: -.02em; margin-top: 2px; overflow-wrap: anywhere; }
+#parsedTitle.missing { font-size: 17px; font-weight: 400; color: var(--soft); }
+#parsedChips { gap: 6px; }
+#parsedChips li { border: 0; min-height: 0; padding: 3px 10px; border-radius: 20px; background: #46352a; color: #efd2b9; font-size: 13px; font-weight: 500; }
+#createSpoken:disabled { background: var(--panel); color: #a8968a; }
+.examplelabel { margin-top: 16px; }
+.examples { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 6px -20px 0; padding: 0 20px 2px; }
+.examples::-webkit-scrollbar { display: none; }
+.examples button { flex: none; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 20px; font-size: 14px; white-space: nowrap; }
+
+/* Hold a row to lift it, then drag it up or down. */
+#list li { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.reordering li { transform: translateY(var(--shift, 0)); transition: transform .18s ease; }
+.reordering li.lifted { z-index: 3; transform: translateY(var(--lift, 0)) scale(1.02); transition: none; border-radius: 14px; border-bottom-color: transparent; box-shadow: 0 16px 34px #00000080, 0 2px 6px #00000059; }
+.lifted .row-content { background: #3a2f29; padding: 0 10px; }
+.lifted time.changed { color: var(--accent); font-weight: 700; }
+.lifted time.changed::before { content: attr(data-was); display: block; font-size: 12px; font-weight: 400; line-height: 1.1; color: var(--soft); text-decoration: line-through; text-align: right; }
+@keyframes flash { from { background: #df997a38; } to { background: var(--bg); } }
+#list li.flash .row-content { animation: flash 1.8s ease-out; }
+@media (prefers-reduced-motion: reduce) { .reordering li { transition: none; } }
+#status:has(button) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#status button { flex: none; }
+#status:has(button + button) { gap: 10px; padding-inline: 14px; max-width: calc(100% - 24px); }

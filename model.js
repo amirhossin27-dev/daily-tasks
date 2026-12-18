@@ -37,6 +37,32 @@ export function moveOccurrence(task, origin, from, to) {
   return {...task, moves};
 }
 
+// A dragged occurrence takes a new time. Series keep it per occurrence, keyed by its original date.
+export const timeOf = (task, origin) => task.times?.[origin] ?? task.time;
+export function retimeOccurrence(task, origin, day, time) {
+  if (!task || task.templateOnly || !/^\d{2}:\d{2}$/.test(time) || !occurrencesOn(task, day).includes(origin)) return undefined;
+  if (!task.rule) return {...task, time};
+  const times = {...task.times};
+  if (time === task.time) delete times[origin];
+  else times[origin] = time;
+  return {...task, times};
+}
+const toMinutes = time => Number(time.slice(0,2))*60 + Number(time.slice(3));
+const toClock = minutes => [Math.floor(minutes/60), minutes%60].map(n => String(n).padStart(2,'0')).join(':');
+// The time for a task dropped between two neighbors: halfway, on a 5-minute step where one fits.
+// At the top it goes 30 minutes before the first task, at the bottom 30 minutes after the last.
+export function dropTime(before, after) {
+  if (before && after) {
+    const a = toMinutes(before), b = toMinutes(after);
+    if (b <= a) return before;
+    const middle = (a + b) / 2, rounded = Math.round(middle / 5) * 5;
+    return toClock(rounded > a && rounded < b ? rounded : Math.floor(middle));
+  }
+  if (after) return toClock(Math.max(0, toMinutes(after) - 30));
+  if (before) return toClock(Math.min(23*60 + 59, toMinutes(before) + 30));
+  return null;
+}
+
 function redateOneOff(task, to) {
   const result = {...task, start:to, done:task.done.includes(task.start) ? [to] : []};
   if (task.priorities) result.priorities = task.priorities.includes(task.start) ? [to] : [];
@@ -68,10 +94,11 @@ export function unfavorite(task) {
 export function deleteOccurrence(task, origin, day) {
   if (!task || !occurrencesOn(task, day).includes(origin)) return undefined;
   if (!task.rule) return deleteTask(task);
-  const moves = {...task.moves}, meals = {...task.meals};
+  const moves = {...task.moves}, meals = {...task.meals}, times = {...task.times};
   delete moves[origin];
   delete meals[origin];
-  return {...task, moves, meals, excluded:[...(task.excluded || []), origin],
+  delete times[origin];
+  return {...task, moves, meals, times, excluded:[...(task.excluded || []), origin],
     done:task.done.filter(k => k !== origin), priorities:(task.priorities || []).filter(k => k !== origin)};
 }
 
@@ -135,6 +162,7 @@ export function mergeTask(original, draft, current) {
   if (!result.rule) {
     delete result.moves;
     delete result.excluded;
+    delete result.times;
   }
   if (!current.rule && !result.rule && current.start !== result.start) {
     return redateOneOff({...result, start:current.start}, result.start);
@@ -228,10 +256,10 @@ function fold(line) {
 export function calendarFile(t) {
   const first=firstOccurrence(t);
   const stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
-  const at = day => day.replaceAll('-','')+'T'+t.time.replace(':','')+'00';
+  const at = (day, time = t.time) => day.replaceAll('-','')+'T'+time.replace(':','')+'00';
   const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Tagesliste//DE','CALSCALE:GREGORIAN'];
   function event(day, origin) {
-    lines.push('BEGIN:VEVENT','UID:'+t.id+'@daily-tasks','DTSTAMP:'+stamp,'DTSTART:'+at(day),'SUMMARY:'+escapeText(t.title));
+    lines.push('BEGIN:VEVENT','UID:'+t.id+'@daily-tasks','DTSTAMP:'+stamp,'DTSTART:'+at(day, origin ? timeOf(t, origin) : t.time),'SUMMARY:'+escapeText(t.title));
     if (origin) lines.push('RECURRENCE-ID:'+at(origin));
     if (t.duration) lines.push('DURATION:PT'+t.duration+'M');
     if (t.rule && !origin) {
@@ -243,8 +271,9 @@ export function calendarFile(t) {
     lines.push('END:VEVENT');
   }
   event(first);
-  for (const [origin, target] of Object.entries(t.moves || {})) {
-    if (t.rule && occurs(t, origin)) event(target, origin);
+  const changed = new Set([...Object.keys(t.moves || {}), ...Object.keys(t.times || {})]);
+  for (const origin of [...changed].sort()) {
+    if (t.rule && occurs(t, origin) && !t.excluded?.includes(origin)) event(t.moves?.[origin] || origin, origin);
   }
   lines.push('END:VCALENDAR');
   return lines.map(fold).join('\r\n')+'\r\n';

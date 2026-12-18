@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calendarFile, editorOccurrence, firstOccurrence, mergeTask, occurs, occurrencesOn, moveOccurrence, shift, saveEditorTask, deleteOccurrence, deleteTask, isMealTitle, tracksMeals, setMeal, previousMeal, foodHistory, unfavorite, backupFile, parseBackup} from '../model.js';
+import {calendarFile, editorOccurrence, firstOccurrence, mergeTask, occurs, occurrencesOn, moveOccurrence, shift, saveEditorTask, deleteOccurrence, deleteTask, isMealTitle, tracksMeals, setMeal, previousMeal, foodHistory, unfavorite, backupFile, parseBackup, timeOf, retimeOccurrence, dropTime} from '../model.js';
 
 const task = {
   id: 'existing', title: 'Lesen', start: '2026-12-10', time: '18:30',
@@ -203,4 +203,39 @@ test('a backup restores every row and rejects foreign or damaged files', () => {
   assert.throws(() => parseBackup(JSON.stringify([task])), /keine Sicherung/);
   assert.throws(() => parseBackup(JSON.stringify({app:'tagesliste', version:2, tasks:[]})), /neueren Version/);
   assert.throws(() => parseBackup(JSON.stringify({app:'tagesliste', version:1, tasks:[{...task, start:'morgen'}]})), /beschädigt/);
+});
+
+test('a dropped task takes the time halfway between its new neighbors', () => {
+  assert.equal(dropTime('08:00', '09:00'), '08:30');
+  assert.equal(dropTime('08:00', '08:20'), '08:10');
+  assert.equal(dropTime('08:00', '08:07'), '08:05');
+  assert.equal(dropTime('08:00', '08:03'), '08:01');
+  assert.equal(dropTime('08:00', '08:01'), '08:00');
+  assert.equal(dropTime('09:00', '09:00'), '09:00');
+  assert.equal(dropTime(null, '07:30'), '07:00');
+  assert.equal(dropTime(null, '00:10'), '00:00');
+  assert.equal(dropTime('21:00', null), '21:30');
+  assert.equal(dropTime('23:50', null), '23:59');
+  assert.equal(dropTime(null, null), null);
+});
+
+test('retiming a one-off changes its time, a series only this occurrence', () => {
+  assert.equal(retimeOccurrence(task, task.start, task.start, '08:30').time, '08:30');
+  assert.equal(retimeOccurrence(task, task.start, '2026-12-11', '08:30'), undefined);
+  assert.equal(retimeOccurrence(task, task.start, task.start, '8:30'), undefined);
+  const series = {...task, rule:{unit:'day', every:1, days:[]}};
+  const next = '2026-12-11';
+  const retimed = retimeOccurrence(series, next, next, '07:15');
+  assert.equal(retimed.time, '18:30');
+  assert.equal(timeOf(retimed, next), '07:15');
+  assert.equal(timeOf(retimed, task.start), '18:30');
+  assert.deepEqual(retimeOccurrence(retimed, next, next, '18:30').times, {});
+  const ics = calendarFile(retimed);
+  assert.match(ics, /RECURRENCE-ID:20261211T183000\r\n/);
+  assert.match(ics, /DTSTART:20261211T071500/);
+  const moved = moveOccurrence(retimed, next, next, '2026-12-13');
+  assert.match(calendarFile(moved), /DTSTART:20261213T071500/);
+  assert.equal((calendarFile(moved).match(/BEGIN:VEVENT/g) || []).length, 2);
+  assert.equal(deleteOccurrence(retimed, next, next).times[next], undefined);
+  assert.equal(mergeTask(retimed, {...retimed, rule:null}, retimed).times, undefined);
 });
